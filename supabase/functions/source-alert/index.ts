@@ -50,6 +50,9 @@ const WATCHED: Record<string, { label: string; run: string }> = {
   'british airways avios': { label: 'Avios eStore', run: '03:00 run through the Mac (member-scrape)' },
   // Rakuten is back (handover 23/11/2026), read with the owner's account.
   rakuten: { label: 'Rakuten', run: '03:00 run through the Mac (member-scrape)' },
+  // The Quidco gift-card shop, back on 28/11/2026 (owner): read after
+  // Quidco in the same run. Deploy this once its first run has written.
+  'quidco-giftcards': { label: 'Quidco Gift Cards', run: '03:00 run through the Mac (member-scrape)' },
   jamdoughnut: { label: 'JamDoughnut', run: '04:30 run through the Mac (scrape-daily)' },
   // Cheddar is off since 21/11/2026: cheddar.me shows only marketing
   // "up to" rates (handover "taxas erradas", task 2; snapgain-scraper#62).

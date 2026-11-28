@@ -16,6 +16,9 @@ const LABELS = {
   airtime: 'Airtime',
   topcashback: 'TopCashback',
   avios: 'Avios',
+  // The Quidco gift-card shop (giftcards.quidco.com), back in the
+  // comparison on 28/11/2026 next to JamDoughnut and EverUp.
+  'quidco-giftcards': 'Quidco Gift Cards',
 };
 
 export function platformLabel(name) {
