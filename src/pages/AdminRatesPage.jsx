@@ -11,7 +11,8 @@
  * this is where.
  *
  * 16/10/2026: TopCashback gift cards and Quidco gift cards left the
- * comparison (migration 0014), so they are no longer offered here.
+ * comparison (migration 0014), so they are no longer offered here. Quidco
+ * gift cards came back on 28/11/2026, read by the robot every day.
  *
  * The writes go through the `rate-entry` Edge Function, not straight to
  * PostgREST. `gift_card_offers` has no admin write policy, and the

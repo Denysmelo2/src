@@ -39,12 +39,14 @@
 
 import { pumpUpInfo, untilText } from './pumpUp.js';
 
-const GIFT_CARD_PLATFORMS = new Set(['everup', 'cheddar', 'jamdoughnut']);
+// quidcogiftcards: the Quidco gift-card shop, back on 28/11/2026.
+const GIFT_CARD_PLATFORMS = new Set(['everup', 'cheddar', 'jamdoughnut', 'quidcogiftcards']);
 const CASHBACK_PLATFORMS = new Set(['nxrewards', 'nx', 'quidco', 'rakuten', 'topcashback']);
 const LABELS = {
   everup: 'EverUp',
   cheddar: 'Cheddar',
   jamdoughnut: 'JamDoughnut',
+  quidcogiftcards: 'Quidco Gift Cards',
   nxrewards: 'NX Rewards',
   nx: 'NX Rewards',
   quidco: 'Quidco',
