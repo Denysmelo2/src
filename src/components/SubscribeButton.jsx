@@ -32,11 +32,14 @@ export const TERMS_VERSION = '2026-10-17';
  *   plan: 'monthly' | 'yearly' (default 'monthly')
  *   accepted: boolean — the consent box is ticked
  *   onConsentMissing: () => void — e.g. scroll to / highlight the box
+ *   trialCode: string — optional invitation code from /pricing?code=…
+ *     (Monthly only). The server checks it and starts the free days.
  */
 export function SubscribeButton({
   plan = 'monthly',
   accepted = false,
   onConsentMissing,
+  trialCode,
   children,
   ...buttonProps
 }) {
@@ -74,7 +77,14 @@ export function SubscribeButton({
     try {
       const { data, error } = await supabase.functions.invoke(
         'create-checkout-session',
-        { body: { plan, accepted_terms: true, terms_version: TERMS_VERSION } }
+        {
+          body: {
+            plan,
+            accepted_terms: true,
+            terms_version: TERMS_VERSION,
+            ...(trialCode ? { trial_code: trialCode } : {}),
+          },
+        }
       );
       if (error) {
         const { message, code } = await readFunctionError(error);

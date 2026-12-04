@@ -16,7 +16,26 @@ import { MONTHLY, YEARLY, YEARLY_SAVING, TWELVE_MONTHLY } from '@/config/pricing
 // check in create-checkout-session (which answers 409 already_subscribed).
 const LIVE_STATUSES = ['active', 'trialing', 'past_due', 'unpaid'];
 
-const PlanCard = ({ title, price, period, description, features, bestValue, plan, currentPlan, isActive, hasSubscription, accepted, onConsentMissing }) => {
+// Invitation trial code (owner, 04/12/2026): /pricing?code=SNAPTESTE.
+// Kept in localStorage so it survives the signup round-trip. The server
+// (create-checkout-session) decides whether it is valid and how many free
+// days it gives; Stripe's page then shows the exact first payment date.
+const TRIAL_CODE_KEY = 'trialCode';
+function readTrialCode(searchParams) {
+  const fromUrl = (searchParams.get('code') || '').trim().toUpperCase();
+  if (/^[A-Z0-9-]{3,40}$/.test(fromUrl)) {
+    try { localStorage.setItem(TRIAL_CODE_KEY, fromUrl); } catch { /* private mode */ }
+    return fromUrl;
+  }
+  try {
+    const saved = localStorage.getItem(TRIAL_CODE_KEY) || '';
+    return /^[A-Z0-9-]{3,40}$/.test(saved) ? saved : '';
+  } catch {
+    return '';
+  }
+}
+
+const PlanCard = ({ title, price, period, description, features, bestValue, plan, currentPlan, isActive, hasSubscription, accepted, onConsentMissing, trialCode }) => {
   const isCurrent = isActive && currentPlan === plan;
   return (
     <div
@@ -69,13 +88,14 @@ const PlanCard = ({ title, price, period, description, features, bestValue, plan
           plan={plan}
           accepted={accepted}
           onConsentMissing={onConsentMissing}
+          trialCode={trialCode}
           className={`w-full text-lg h-12 ${
             bestValue
               ? 'bg-primary text-primary-foreground'
               : 'bg-secondary text-secondary-foreground'
           }`}
         >
-          Start subscription
+          {trialCode ? 'Start free trial' : 'Start subscription'}
         </SubscribeButton>
       )}
     </div>
@@ -88,6 +108,14 @@ function PricingPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const autoFiredRef = useRef(false);
   const hasSubscription = !!profile?.stripe_subscription_id && LIVE_STATUSES.includes(status);
+  const [trialCode] = useState(() => readTrialCode(searchParams));
+  const showTrial = !!trialCode && !hasSubscription;
+  // Used or no longer needed: forget it so it doesn't follow them around.
+  useEffect(() => {
+    if (hasSubscription) {
+      try { localStorage.removeItem(TRIAL_CODE_KEY); } catch { /* private mode */ }
+    }
+  }, [hasSubscription]);
 
   // Express request to start now + proportional-refund acknowledgement
   // (Consumer Contracts Regulations 2013). Required before checkout.
@@ -239,6 +267,26 @@ function PricingPage() {
           </Card>
         )}
 
+        {showTrial && (
+          <Card className="mb-8 max-w-3xl mx-auto border-primary/40 bg-primary/5">
+            <CardContent className="py-4 flex items-start gap-3">
+              <Sparkles className="w-5 h-5 text-primary mt-0.5 shrink-0" />
+              <div>
+                <p className="font-semibold">
+                  Invitation code {trialCode}: free trial on the Monthly plan
+                </p>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Add your card to start. You pay nothing during the free days;
+                  after that the Monthly plan costs {MONTHLY} a month until you
+                  cancel. Cancel before the trial ends and you pay nothing. The
+                  payment page shows the exact date of the first payment, and
+                  we email you before it.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
         <div className="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto">
           <PlanCard
             {...plans.monthly}
@@ -247,6 +295,7 @@ function PricingPage() {
             hasSubscription={hasSubscription}
             accepted={accepted}
             onConsentMissing={showConsent}
+            trialCode={showTrial ? trialCode : ''}
           />
           <PlanCard
             {...plans.yearly}
@@ -277,7 +326,15 @@ function PricingPage() {
               className="mt-0.5"
             />
             <label htmlFor="subscription-consent" className="text-sm leading-relaxed cursor-pointer">
-              I want my subscription to start now. I understand that if I
+              {showTrial && (
+                <>
+                  With code {trialCode} (Monthly plan): I want my free trial to
+                  start now. When it ends, my subscription starts at {MONTHLY} a
+                  month and renews automatically until I cancel; if I cancel
+                  before the trial ends I pay nothing.{' '}
+                </>
+              )}
+              {!showTrial && 'I want my subscription to start now. '}I understand that if I
               cancel within 14 days I'll get a refund minus the part of the
               service I've already used (see the{' '}
               <Link to="/refund-policy" className="underline hover:text-primary">
@@ -337,6 +394,14 @@ function PricingPage() {
               <strong className="text-foreground">Free trial:</strong> the
               7-day trial needs no card and doesn&rsquo;t turn into a paid plan
               automatically. You are only charged if you choose a plan here.
+              {showTrial && (
+                <>
+                  {' '}The free trial from an invitation code is different: it
+                  is on the Monthly plan, needs your card, and becomes a paid
+                  plan at {MONTHLY} a month when the free days end, unless you
+                  cancel before. We email you before the first payment.
+                </>
+              )}
             </li>
           </ul>
           <p>
