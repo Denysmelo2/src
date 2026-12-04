@@ -20,7 +20,15 @@
 
 import Stripe from 'https://esm.sh/stripe@17.5.0?target=denonext';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
-import { sendOnce, welcomeEmail, vipWelcomeEmail, cancellationEmail, type Vip } from './emails.ts';
+import {
+  sendOnce,
+  welcomeEmail,
+  vipWelcomeEmail,
+  cancellationEmail,
+  trialStartEmail,
+  trialReminderEmail,
+  type Vip,
+} from './emails.ts';
 
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
   apiVersion: '2024-12-18.acacia',
@@ -208,6 +216,10 @@ async function notify(
   const s = sub as any;
   if (ended || s.cancel_at_period_end || s.cancel_at) {
     await sendOnce(supabase, userId, 'cancellation', sub.id, () => cancellationEmail(sub, ended));
+  } else if (sub.status === 'trialing') {
+    // Free days from a trial code (create-checkout-session). The welcome
+    // to Premium follows when the first payment makes it active.
+    await sendOnce(supabase, userId, 'trial_start', sub.id, () => trialStartEmail(sub));
   } else if (sub.status === 'active') {
     // A VIP coupon replaces the standard welcome (same log row, so the
     // person still gets exactly one welcome, ever).
@@ -368,6 +380,20 @@ Deno.serve(async (req) => {
           ended ? 'canceled' : undefined
         );
         if (userId) await notify(supabase, userId, subscription, ended);
+        break;
+      }
+
+      case 'customer.subscription.trial_will_end': {
+        // Stripe sends this 3 days before a trial ends: remind the
+        // customer of the date and price (trial codes, 04/12/2026).
+        const subscription = await fresh(event.data.object as Stripe.Subscription);
+        if (subscription.status !== 'trialing') break;
+        const userId = await syncSubscription(supabase, subscription);
+        if (userId) {
+          await sendOnce(supabase, userId, 'trial_reminder', subscription.id, () =>
+            trialReminderEmail(subscription)
+          );
+        }
         break;
       }
 

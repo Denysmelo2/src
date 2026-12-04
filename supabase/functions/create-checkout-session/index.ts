@@ -17,6 +17,15 @@
 //   - A customer who already has a live subscription gets 409
 //     already_subscribed; plan changes go through the billing portal
 //     (create-portal-session), never a second subscription.
+//
+// Trial codes (owner, 04/12/2026): a link like /pricing?code=SNAPTESTE
+// sends `trial_code`. If Stripe has an active promotion code with that
+// code and metadata trial_days (1-31), the Monthly checkout starts with
+// that many free days, card required, and then bills the monthly price.
+// A code typed in Stripe's own box can't start a trial (coupons only
+// discount whole invoices), which is why this goes through the link.
+// Optional metadata trial_max caps how many subscriptions may use it.
+// Only for customers who never had a subscription.
 
 import Stripe from 'https://esm.sh/stripe@17.5.0?target=denonext';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
@@ -39,6 +48,38 @@ const SUBMIT_MESSAGE =
   'price shown until you cancel. Cancel anytime in Settings → Manage ' +
   'subscription. If you cancel within 14 days you get a refund minus the ' +
   'part of the service you have already used.';
+
+function trialSubmitMessage(days: number) {
+  return (
+    `Your ${days}-day free trial starts now. Unless you cancel before it ends, ` +
+    'your SnapGain subscription then starts and renews automatically at the ' +
+    'price shown until you cancel. Cancel anytime in Settings → Manage ' +
+    'subscription. We email you before the trial ends.'
+  );
+}
+
+type Trial = { code: string; days: number };
+
+// The trial a code gives, or an error message for the customer.
+async function trialFor(rawCode: string): Promise<Trial | { error: string }> {
+  const code = rawCode.trim().toUpperCase();
+  const invalid = { error: 'This trial code is not valid or has ended.' };
+  if (!/^[A-Z0-9-]{3,40}$/.test(code)) return invalid;
+  const found = await stripe.promotionCodes.list({ code, active: true, limit: 1 });
+  const promo = found.data[0];
+  const days = Number(promo?.metadata?.trial_days);
+  if (!promo || !Number.isInteger(days) || days < 1 || days > 31) return invalid;
+  if (promo.expires_at && promo.expires_at * 1000 < Date.now()) return invalid;
+  const max = Number(promo.metadata?.trial_max);
+  if (Number.isInteger(max) && max > 0) {
+    const used = await stripe.subscriptions.search({
+      query: `metadata['trial_code']:'${code}'`,
+      limit: 100,
+    });
+    if (used.data.length >= max) return invalid;
+  }
+  return { code, days };
+}
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -68,6 +109,7 @@ Deno.serve(async (req) => {
 
     const body = await req.json().catch(() => ({}));
     const plan = body?.plan === 'yearly' ? 'yearly' : 'monthly';
+    const trialCode = typeof body?.trial_code === 'string' ? body.trial_code : '';
 
     if (body?.accepted_terms !== true) {
       return json(
@@ -100,6 +142,7 @@ Deno.serve(async (req) => {
     if (profileError) throw profileError;
 
     let customerId = profile?.stripe_customer_id;
+    let hadSubscription = !!profile?.stripe_subscription_id;
 
     // One subscription per customer. Stripe is the source of truth here:
     // user_profiles can lag (or be stale) if a webhook failed, and a
@@ -111,7 +154,8 @@ Deno.serve(async (req) => {
         status: 'all',
         limit: 20,
       });
-      if (subs.data.some((s) => LIVE_STATUSES.includes(s.status))) {
+      if (subs.data.length) hadSubscription = true;
+      if (subs.data.some((s: Stripe.Subscription) => LIVE_STATUSES.includes(s.status))) {
         return json(
           {
             error:
@@ -135,6 +179,24 @@ Deno.serve(async (req) => {
         409
       );
     }
+    // Trial code: checked before a Stripe customer is created, so a bad
+    // code never leaves an empty customer behind.
+    let trial: Trial | null = null;
+    if (trialCode) {
+      if (plan !== 'monthly') {
+        return json({ error: 'This trial code is for the Monthly plan.', code: 'trial_monthly_only' }, 400);
+      }
+      if (hadSubscription) {
+        return json(
+          { error: 'Trial codes are for your first subscription only.', code: 'trial_not_first' },
+          400
+        );
+      }
+      const result = await trialFor(trialCode);
+      if ('error' in result) return json({ error: result.error, code: 'invalid_trial_code' }, 400);
+      trial = result;
+    }
+
     if (!customerId) {
       const customer = await stripe.customers.create({
         email: user.email,
@@ -154,12 +216,16 @@ Deno.serve(async (req) => {
       if (upsertError) throw upsertError;
     }
 
-    const metadata = {
+    const metadata: Record<string, string> = {
       supabase_user_id: user.id,
       plan,
       terms_accepted_at: termsAcceptedAt,
       terms_version: termsVersion,
     };
+    if (trial) {
+      metadata.trial_code = trial.code;
+      metadata.trial_days = String(trial.days);
+    }
 
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
@@ -167,11 +233,17 @@ Deno.serve(async (req) => {
       line_items: [{ price: priceId, quantity: 1 }],
       success_url: `${SITE_URL}/subscription/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${SITE_URL}/pricing`,
-      allow_promotion_codes: true,
+      // A trial code replaces Stripe's promotion-code box: no stacking a
+      // free month on top of the free days.
+      allow_promotion_codes: !trial,
       billing_address_collection: 'auto',
       metadata,
-      subscription_data: { metadata },
-      custom_text: { submit: { message: SUBMIT_MESSAGE } },
+      subscription_data: trial
+        ? { metadata, trial_period_days: trial.days }
+        : { metadata },
+      // With a trial the card is taken now and charged when it ends.
+      ...(trial ? { payment_method_collection: 'always' as const } : {}),
+      custom_text: { submit: { message: trial ? trialSubmitMessage(trial.days) : SUBMIT_MESSAGE } },
     });
 
     return json({ url: session.url });

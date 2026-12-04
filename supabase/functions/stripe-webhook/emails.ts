@@ -36,7 +36,7 @@ const LOGO_ROW = `<tr><td align="center" style="padding:26px 28px 6px 28px;backg
 <a href="${SITE_URL}" style="text-decoration:none;"><img src="${LOGO_URL}" width="170" alt="SnapGain" style="display:block;width:170px;max-width:60%;height:auto;border:0;"></a>
 </td></tr>`;
 
-type Kind = 'premium_welcome' | 'cancellation';
+type Kind = 'premium_welcome' | 'cancellation' | 'trial_start' | 'trial_reminder';
 
 function longDate(ts: number | null | undefined): string | null {
   if (typeof ts !== 'number' || !Number.isFinite(ts)) return null;
@@ -207,6 +207,46 @@ ${LOGO_ROW}
     FOOTER,
   ].join('\n');
   return { subject, html, text };
+}
+
+// Trial codes (owner, 04/12/2026; create-checkout-session): a Monthly
+// subscription that starts with free days. trialStartEmail goes out when
+// it starts (status trialing), trialReminderEmail on Stripe's
+// trial_will_end, 3 days before the first payment.
+function trialFacts(sub: Stripe.Subscription) {
+  const price = item(sub)?.price;
+  const yearly = price?.recurring?.interval === 'year';
+  const amount = pounds(price?.unit_amount) ?? (yearly ? '£60' : '£7.99');
+  // deno-lint-ignore no-explicit-any
+  const s = sub as any;
+  const end = longDate(typeof s.trial_end === 'number' ? s.trial_end : null);
+  const days = Number(sub.metadata?.trial_days) || null;
+  return { amount, yearly, end, days };
+}
+
+export function trialStartEmail(sub: Stripe.Subscription) {
+  const { amount, yearly, end, days } = trialFacts(sub);
+  const per = yearly ? 'year' : 'month';
+  const { html, text } = layout('Your SnapGain free trial has started', [
+    `Welcome to SnapGain Premium. Your ${days ? `${days}-day ` : ''}free trial has started${end ? ` and runs until <strong>${end}</strong>` : ''}. You have full access in the meantime.`,
+    end
+      ? `If you keep it, your subscription starts on ${end} and you pay <strong>${amount} a ${per}</strong>, taken from the card you added, renewing automatically until you cancel.`
+      : `If you keep it, your subscription starts when the trial ends and you pay <strong>${amount} a ${per}</strong>, taken from the card you added, renewing automatically until you cancel.`,
+    `Don’t want to continue? Cancel online before the trial ends in <a href="${SITE_URL}/settings">Settings &rarr; Manage subscription</a> and you pay nothing. We’ll email you a reminder before the trial ends.`,
+    `Start here: <a href="${SITE_URL}/home">open SnapGain</a>.`,
+  ]);
+  return { subject: 'Your SnapGain free trial has started', html, text };
+}
+
+export function trialReminderEmail(sub: Stripe.Subscription) {
+  const { amount, yearly, end } = trialFacts(sub);
+  const per = yearly ? 'year' : 'month';
+  const { html, text } = layout('Your SnapGain free trial ends soon', [
+    `Your free trial ends on <strong>${end ?? 'soon'}</strong>. From then your SnapGain subscription costs <strong>${amount} a ${per}</strong>, taken from the card you added, and renews automatically until you cancel.`,
+    `Want to keep it? You don’t need to do anything.`,
+    `Don’t want to continue? Cancel online before ${end ?? 'the trial ends'} in <a href="${SITE_URL}/settings">Settings &rarr; Manage subscription</a> and you won’t be charged.`,
+  ]);
+  return { subject: `Your SnapGain free trial ends ${end ? `on ${end}` : 'soon'}`, html, text };
 }
 
 export function cancellationEmail(sub: Stripe.Subscription, endedNow: boolean) {
