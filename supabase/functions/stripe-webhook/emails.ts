@@ -36,7 +36,7 @@ const LOGO_ROW = `<tr><td align="center" style="padding:26px 28px 6px 28px;backg
 <a href="${SITE_URL}" style="text-decoration:none;"><img src="${LOGO_URL}" width="170" alt="SnapGain" style="display:block;width:170px;max-width:60%;height:auto;border:0;"></a>
 </td></tr>`;
 
-type Kind = 'premium_welcome' | 'cancellation' | 'trial_start' | 'trial_reminder';
+type Kind = 'premium_welcome' | 'cancellation' | 'trial_start' | 'trial_reminder' | 'first_charge_reminder';
 
 function longDate(ts: number | null | undefined): string | null {
   if (typeof ts !== 'number' || !Number.isFinite(ts)) return null;
@@ -78,19 +78,56 @@ ${paragraphs.map((p) => `<p style="margin:0 0 14px 0;font-size:15px;line-height:
   return { html, text };
 }
 
-export function welcomeEmail(sub: Stripe.Subscription) {
+// freeFirstPeriod (owner, 04/12/2026): the first invoice was fully
+// covered by a discount code (e.g. SNAPTESTE, first month free). The
+// welcome then says the first period is free and when the first payment
+// is, instead of thanking them for a payment they didn't make.
+export function welcomeEmail(sub: Stripe.Subscription, freeFirstPeriod = false) {
   const price = item(sub)?.price;
   const yearly = price?.recurring?.interval === 'year';
+  const per = yearly ? 'year' : 'month';
   const amount = pounds(price?.unit_amount) ?? (yearly ? '£60' : '£7.99');
   const next = longDate(periodEndTs(sub));
-  const { html, text } = layout('Welcome to SnapGain Premium', [
-    `Thank you for subscribing. Your <strong>${yearly ? 'Annual' : 'Monthly'}</strong> plan costs <strong>${amount} a ${yearly ? 'year' : 'month'}</strong> and renews automatically until you cancel.`,
-    next ? `Your next payment of ${amount} is due on <strong>${next}</strong>.` : `You will be charged ${amount} at the start of each ${yearly ? 'year' : 'month'}.`,
-    `You can cancel online at any time in <a href="${SITE_URL}/settings">Settings &rarr; Manage subscription</a>. Premium then stays on until the end of the period you paid for.`,
-    `You have a 14-day right to cancel. If you cancel within 14 days of today, we refund what you paid minus the days you used. See our <a href="${SITE_URL}/refund-policy">Refund Policy</a>.`,
-    `Start here: <a href="${SITE_URL}/home">open SnapGain</a>.`,
-  ]);
+  const paragraphs = freeFirstPeriod
+    ? [
+        `Welcome to SnapGain Premium. Your discount code makes your first ${per} <strong>free</strong>, and you have full access from today.`,
+        next
+          ? `Your first payment of <strong>${amount}</strong> is on <strong>${next}</strong>, taken from the card you added. After that your <strong>${yearly ? 'Annual' : 'Monthly'}</strong> plan renews automatically at ${amount} a ${per} until you cancel.`
+          : `When the free ${per} ends you pay ${amount} a ${per}, taken from the card you added, renewing automatically until you cancel.`,
+        `Don\u2019t want to continue? Cancel online${next ? ` before ${next}` : ''} in <a href="${SITE_URL}/settings">Settings &rarr; Manage subscription</a> and you pay nothing. We\u2019ll email you a reminder before the first payment.`,
+        `Start here: <a href="${SITE_URL}/home">open SnapGain</a>.`,
+      ]
+    : [
+        `Thank you for subscribing. Your <strong>${yearly ? 'Annual' : 'Monthly'}</strong> plan costs <strong>${amount} a ${per}</strong> and renews automatically until you cancel.`,
+        next ? `Your next payment of ${amount} is due on <strong>${next}</strong>.` : `You will be charged ${amount} at the start of each ${per}.`,
+        `You can cancel online at any time in <a href="${SITE_URL}/settings">Settings &rarr; Manage subscription</a>. Premium then stays on until the end of the period you paid for.`,
+        `You have a 14-day right to cancel. If you cancel within 14 days of today, we refund what you paid minus the days you used. See our <a href="${SITE_URL}/refund-policy">Refund Policy</a>.`,
+        `Start here: <a href="${SITE_URL}/home">open SnapGain</a>.`,
+      ];
+  const { html, text } = layout('Welcome to SnapGain Premium', paragraphs);
   return { subject: 'Welcome to SnapGain Premium', html, text };
+}
+
+// Before the first real payment (owner, 04/12/2026): a subscription whose
+// invoices so far were all free (a discount code like SNAPTESTE, or a VIP
+// code) gets one reminder on Stripe's invoice.upcoming, with the date and
+// amount of the first charge.
+export function firstChargeReminderEmail(
+  sub: Stripe.Subscription,
+  amountPence: number | null,
+  chargeTs: number | null
+) {
+  const price = item(sub)?.price;
+  const yearly = price?.recurring?.interval === 'year';
+  const per = yearly ? 'year' : 'month';
+  const amount = pounds(amountPence) ?? pounds(price?.unit_amount) ?? (yearly ? '£60' : '£7.99');
+  const when = longDate(chargeTs ?? periodEndTs(sub));
+  const { html, text } = layout('Your free SnapGain period ends soon', [
+    `Your free period ends ${when ? `on <strong>${when}</strong>` : 'soon'}. ${when ? 'On that day' : 'Then'} we take <strong>${amount}</strong> from the card you added, and your plan renews automatically at ${pounds(price?.unit_amount) ?? amount} a ${per} until you cancel.`,
+    `Want to keep SnapGain Premium? You don\u2019t need to do anything.`,
+    `Don\u2019t want to continue? Cancel online${when ? ` before ${when}` : ''} in <a href="${SITE_URL}/settings">Settings &rarr; Manage subscription</a> and you won\u2019t be charged.`,
+  ]);
+  return { subject: `Your free SnapGain period ends ${when ? `on ${when}` : 'soon'}`, html, text };
 }
 
 // VIP welcome (owner, 04/12/2026): a subscription that starts with a

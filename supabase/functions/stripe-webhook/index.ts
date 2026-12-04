@@ -27,6 +27,7 @@ import {
   cancellationEmail,
   trialStartEmail,
   trialReminderEmail,
+  firstChargeReminderEmail,
   type Vip,
 } from './emails.ts';
 
@@ -224,9 +225,52 @@ async function notify(
     // A VIP coupon replaces the standard welcome (same log row, so the
     // person still gets exactly one welcome, ever).
     const vip = await vipDiscount(sub);
+    const free = vip ? false : await firstInvoiceFree(sub);
     await sendOnce(supabase, userId, 'premium_welcome', 'first', () =>
-      vip ? vipWelcomeEmail(sub, vip) : welcomeEmail(sub)
+      vip ? vipWelcomeEmail(sub, vip) : welcomeEmail(sub, free)
     );
+  }
+}
+
+// True when the subscription's first invoice was fully covered by a
+// discount (e.g. SNAPTESTE: first month free). Never throws.
+async function firstInvoiceFree(sub: Stripe.Subscription): Promise<boolean> {
+  try {
+    const id = idOf(sub.latest_invoice as string | { id: string } | null);
+    if (!id) return false;
+    const inv = await stripe.invoices.retrieve(id);
+    return inv.billing_reason === 'subscription_create' && inv.total === 0 && (inv.subtotal ?? 0) > 0;
+  } catch (err) {
+    console.warn('[stripe-webhook] first-invoice check failed:', err);
+    return false;
+  }
+}
+
+// invoice.upcoming: remind before the first real payment, when every
+// invoice so far was free (a discount or VIP code). Trials have their own
+// reminder (trial_will_end). Never throws.
+async function remindFirstCharge(supabase: Admin, invoice: Stripe.Invoice) {
+  try {
+    // deno-lint-ignore no-explicit-any
+    const inv = invoice as any;
+    const subId: string | null =
+      idOf(inv.subscription) ?? inv.parent?.subscription_details?.subscription ?? null;
+    const amountDue = typeof inv.amount_due === 'number' ? inv.amount_due : 0;
+    if (!subId || amountDue <= 0) return;
+    const sub = await stripe.subscriptions.retrieve(subId);
+    if (sub.status !== 'active') return;
+    // deno-lint-ignore no-explicit-any
+    if ((sub as any).cancel_at_period_end || (sub as any).cancel_at) return;
+    const paid = await stripe.invoices.list({ subscription: subId, status: 'paid', limit: 24 });
+    if (paid.data.some((i: Stripe.Invoice) => (i.amount_paid ?? 0) > 0)) return; // already paying
+    const userId = await syncSubscription(supabase, sub);
+    if (!userId) return;
+    const when = typeof inv.next_payment_attempt === 'number' ? inv.next_payment_attempt : null;
+    await sendOnce(supabase, userId, 'first_charge_reminder', subId, () =>
+      firstChargeReminderEmail(sub, amountDue, when)
+    );
+  } catch (err) {
+    console.error('[stripe-webhook] first-charge reminder failed:', err);
   }
 }
 
@@ -396,6 +440,10 @@ Deno.serve(async (req) => {
         }
         break;
       }
+
+      case 'invoice.upcoming':
+        await remindFirstCharge(supabase, event.data.object as Stripe.Invoice);
+        break;
 
       case 'invoice.payment_succeeded':
       case 'invoice.payment_failed':
