@@ -20,7 +20,7 @@
 
 import Stripe from 'https://esm.sh/stripe@17.5.0?target=denonext';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
-import { sendOnce, welcomeEmail, cancellationEmail } from './emails.ts';
+import { sendOnce, welcomeEmail, vipWelcomeEmail, cancellationEmail, type Vip } from './emails.ts';
 
 const stripe = new Stripe(Deno.env.get('STRIPE_SECRET_KEY') ?? '', {
   apiVersion: '2024-12-18.acacia',
@@ -209,8 +209,52 @@ async function notify(
   if (ended || s.cancel_at_period_end || s.cancel_at) {
     await sendOnce(supabase, userId, 'cancellation', sub.id, () => cancellationEmail(sub, ended));
   } else if (sub.status === 'active') {
-    await sendOnce(supabase, userId, 'premium_welcome', 'first', () => welcomeEmail(sub));
+    // A VIP coupon replaces the standard welcome (same log row, so the
+    // person still gets exactly one welcome, ever).
+    const vip = await vipDiscount(sub);
+    await sendOnce(supabase, userId, 'premium_welcome', 'first', () =>
+      vip ? vipWelcomeEmail(sub, vip) : welcomeEmail(sub)
+    );
   }
+}
+
+// The VIP coupon on this subscription, or null. A coupon is VIP when its
+// metadata has welcome=vip (set by the owner/Cowork on the free-months
+// codes given to clients, e.g. SNAP3FREE, 04/12/2026). Reads the
+// deprecated single `discount` (still sent in the SDK's pinned version)
+// and falls back to the expanded `discounts` list. Never throws: on any
+// error the standard welcome goes out instead.
+async function vipDiscount(sub: Stripe.Subscription): Promise<Vip | null> {
+  try {
+    // deno-lint-ignore no-explicit-any
+    const s = sub as any;
+    // deno-lint-ignore no-explicit-any
+    let list: any[] = s.discount ? [s.discount] : [];
+    const ids = Array.isArray(s.discounts) ? s.discounts : [];
+    if (!list.length && ids.length) {
+      if (typeof ids[0] === 'string') {
+        // deno-lint-ignore no-explicit-any
+        const full = (await stripe.subscriptions.retrieve(sub.id, { expand: ['discounts'] })) as any;
+        // deno-lint-ignore no-explicit-any
+        list = (full.discounts ?? []).filter((d: any) => d && typeof d === 'object');
+      } else {
+        list = ids;
+      }
+    }
+    for (const d of list) {
+      const ref = d.coupon ?? d.source?.coupon;
+      const coupon = typeof ref === 'string' ? await stripe.coupons.retrieve(ref) : ref;
+      if (coupon?.metadata?.welcome === 'vip') {
+        return {
+          end: typeof d.end === 'number' ? d.end : null,
+          months: typeof coupon.duration_in_months === 'number' ? coupon.duration_in_months : null,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[stripe-webhook] vip check failed, sending the standard welcome:', err);
+  }
+  return null;
 }
 
 Deno.serve(async (req) => {
