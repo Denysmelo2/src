@@ -28,6 +28,14 @@ const FOOTER =
   'SnapGain is a trading name of Denys Ferreira Goncalves de Melo, 3 Union Way, ' +
   'Ambrose House, London NW10 6FH, United Kingdom.';
 
+// The SnapGain logo goes on every customer email (owner, 04/12/2026).
+// A small PNG flattened on white (public/email/), served by the site:
+// email clients don't show SVG, and the app's logo files are 200-400 KB.
+export const LOGO_URL = `${SITE_URL}/email/snapgain-logo-email.png`;
+const LOGO_ROW = `<tr><td align="center" style="padding:26px 28px 6px 28px;background:#ffffff;">
+<a href="${SITE_URL}" style="text-decoration:none;"><img src="${LOGO_URL}" width="170" alt="SnapGain" style="display:block;width:170px;max-width:60%;height:auto;border:0;"></a>
+</td></tr>`;
+
 type Kind = 'premium_welcome' | 'cancellation';
 
 function longDate(ts: number | null | undefined): string | null {
@@ -58,8 +66,9 @@ function periodEndTs(sub: Stripe.Subscription): number | null {
 function layout(title: string, paragraphs: string[]) {
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f7f9;font-family:Arial,Helvetica,sans-serif;color:#111827;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;padding:28px;">
-<tr><td>
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;">
+${LOGO_ROW}
+<tr><td style="padding:18px 28px 28px 28px;">
 <h1 style="margin:0 0 16px 0;font-size:22px;">${title}</h1>
 ${paragraphs.map((p) => `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.5;">${p}</p>`).join('\n')}
 <p style="margin:24px 0 0 0;font-size:12px;line-height:1.5;color:#6b7280;">Questions? Email <a href="mailto:support@snapgain.uk">support@snapgain.uk</a>.<br>${FOOTER}</p>
@@ -96,8 +105,10 @@ export type Vip = {
   months: number | null;
 };
 
-const VIP_GOLD = '#c9a24a';
-const VIP_INK = '#0f1115';
+// Brand colours, taken from the logo: teal "Snap", purple "Gain".
+const VIP_PURPLE = '#5b2db3'; // accent (logo purple)
+const VIP_TEAL = '#167a99'; // logo teal
+const VIP_INK = '#1b1446';
 
 export function vipWelcomeEmail(sub: Stripe.Subscription, vip: Vip) {
   const price = item(sub)?.price;
@@ -131,31 +142,33 @@ export function vipWelcomeEmail(sub: Stripe.Subscription, vip: Vip) {
   ];
 
   const html = `<!doctype html><html><head><meta name="color-scheme" content="light only"></head>
-<body style="margin:0;padding:24px 12px;background:#f3f1ec;font-family:Arial,Helvetica,sans-serif;color:#111827;">
+<body style="margin:0;padding:24px 12px;background:#f2f0f7;font-family:Arial,Helvetica,sans-serif;color:#111827;">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${preheader}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden;">
-<tr><td style="background:${VIP_INK};padding:22px 28px;">
-  <p style="margin:0;font-size:12px;letter-spacing:3px;color:${VIP_GOLD};font-weight:bold;">SNAPGAIN &middot; VIP MEMBER</p>
+${LOGO_ROW}
+<tr><td align="center" style="padding:6px 28px 0 28px;">
+  <span style="display:inline-block;background:${VIP_PURPLE};color:#ffffff;font-size:11px;letter-spacing:3px;font-weight:bold;padding:6px 14px;border-radius:999px;">VIP MEMBER</span>
 </td></tr>
+<tr><td style="padding:18px 28px 0 28px;"><div style="height:4px;line-height:4px;font-size:0;border-radius:4px;background:${VIP_TEAL};background-image:linear-gradient(90deg,${VIP_TEAL},${VIP_PURPLE});">&nbsp;</div></td></tr>
 <tr><td style="padding:30px 28px 8px 28px;">
   <h1 style="margin:0 0 14px 0;font-size:26px;line-height:1.25;color:${VIP_INK};">Congratulations, you&rsquo;re a SnapGain member.</h1>
   <p style="margin:0 0 18px 0;font-size:16px;line-height:1.55;">You&rsquo;ve joined SnapGain with a VIP invitation, so your first <strong>${monthsText} of Premium are completely free</strong>. From today, every time you shop online you&rsquo;ll know exactly where to get the most money back.</p>
 </td></tr>
 <tr><td style="padding:0 28px;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:2px solid ${VIP_GOLD};border-radius:12px;background:#fbf8f1;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:2px solid ${VIP_PURPLE};border-radius:12px;background:#f5f1fc;">
   <tr><td style="padding:18px 20px;">
-    <p style="margin:0 0 4px 0;font-size:12px;letter-spacing:2px;color:#8a6d27;font-weight:bold;">YOUR VIP ACCESS</p>
+    <p style="margin:0 0 4px 0;font-size:12px;letter-spacing:2px;color:${VIP_TEAL};font-weight:bold;">YOUR VIP ACCESS</p>
     <p style="margin:0 0 4px 0;font-size:22px;font-weight:bold;color:${VIP_INK};">${until ? `Free until ${until}` : `${monthsText} free`}</p>
     <p style="margin:0;font-size:14px;color:#4b5563;">Nothing to pay until then.</p>
   </td></tr></table>
 </td></tr>
 <tr><td style="padding:24px 28px 4px 28px;">
   <p style="margin:0 0 10px 0;font-size:16px;font-weight:bold;color:${VIP_INK};">What&rsquo;s unlocked for you</p>
-  ${perks.map((p) => `<p style="margin:0 0 10px 0;font-size:15px;line-height:1.5;"><span style="color:${VIP_GOLD};font-weight:bold;">&#10003;</span>&nbsp; ${p}</p>`).join('\n  ')}
+  ${perks.map((p) => `<p style="margin:0 0 10px 0;font-size:15px;line-height:1.5;"><span style="color:${VIP_PURPLE};font-weight:bold;">&#10003;</span>&nbsp; ${p}</p>`).join('\n  ')}
 </td></tr>
 <tr><td align="center" style="padding:18px 28px 6px 28px;">
-  <a href="${SITE_URL}/home" style="display:inline-block;background:${VIP_INK};color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:10px;">Start earning now</a>
+  <a href="${SITE_URL}/home" style="display:inline-block;background:${VIP_PURPLE};color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:10px;">Start earning now</a>
 </td></tr>
 <tr><td style="padding:18px 28px 0 28px;">
   <p style="margin:0 0 18px 0;font-size:15px;line-height:1.55;"><strong>A quick tip:</strong> before your next online order, search the shop in SnapGain first. That one habit is where our members see the difference.</p>
