@@ -152,7 +152,10 @@ function renderEmail(opts: {
 <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background:#f7f7f8;padding:24px 0;">
 <tr><td align="center">
   <table role="presentation" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;">
-    <tr><td style="padding:24px 24px 0;">
+    <tr><td align="center" style="padding:24px 24px 4px;">
+      <a href="${appUrl}" style="text-decoration:none;"><img src="https://snapgain.uk/email/snapgain-logo-email.png" width="150" alt="SnapGain" style="display:block;width:150px;max-width:55%;height:auto;border:0;"></a>
+    </td></tr>
+    <tr><td style="padding:16px 24px 0;">
       <h1 style="margin:0 0 8px;font-size:22px;color:#1a1a1a;">${subject}</h1>
       <p style="margin:0 0 16px;color:#555;font-size:14px;line-height:20px;">Hi${userName ? ` ${userName}` : ''}, here’s what changed in the last 24 hours on the stores you follow.</p>
     </td></tr>

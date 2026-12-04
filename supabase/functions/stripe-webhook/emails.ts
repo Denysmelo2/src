@@ -28,6 +28,14 @@ const FOOTER =
   'SnapGain is a trading name of Denys Ferreira Goncalves de Melo, 3 Union Way, ' +
   'Ambrose House, London NW10 6FH, United Kingdom.';
 
+// The SnapGain logo goes on every customer email (owner, 04/12/2026).
+// A small PNG flattened on white (public/email/), served by the site:
+// email clients don't show SVG, and the app's logo files are 200-400 KB.
+export const LOGO_URL = `${SITE_URL}/email/snapgain-logo-email.png`;
+const LOGO_ROW = `<tr><td align="center" style="padding:26px 28px 6px 28px;background:#ffffff;">
+<a href="${SITE_URL}" style="text-decoration:none;"><img src="${LOGO_URL}" width="170" alt="SnapGain" style="display:block;width:170px;max-width:60%;height:auto;border:0;"></a>
+</td></tr>`;
+
 type Kind = 'premium_welcome' | 'cancellation';
 
 function longDate(ts: number | null | undefined): string | null {
@@ -58,8 +66,9 @@ function periodEndTs(sub: Stripe.Subscription): number | null {
 function layout(title: string, paragraphs: string[]) {
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f6f7f9;font-family:Arial,Helvetica,sans-serif;color:#111827;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;padding:28px;">
-<tr><td>
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:12px;">
+${LOGO_ROW}
+<tr><td style="padding:18px 28px 28px 28px;">
 <h1 style="margin:0 0 16px 0;font-size:22px;">${title}</h1>
 ${paragraphs.map((p) => `<p style="margin:0 0 14px 0;font-size:15px;line-height:1.5;">${p}</p>`).join('\n')}
 <p style="margin:24px 0 0 0;font-size:12px;line-height:1.5;color:#6b7280;">Questions? Email <a href="mailto:support@snapgain.uk">support@snapgain.uk</a>.<br>${FOOTER}</p>
@@ -82,6 +91,122 @@ export function welcomeEmail(sub: Stripe.Subscription) {
     `Start here: <a href="${SITE_URL}/home">open SnapGain</a>.`,
   ]);
   return { subject: 'Welcome to SnapGain Premium', html, text };
+}
+
+// VIP welcome (owner, 04/12/2026): a subscription that starts with a
+// coupon whose metadata has welcome=vip (the free-months codes the owner
+// gives to clients) gets this instead of welcomeEmail. welcomeEmail
+// would say "next payment £7.99 on <period end>", which is wrong while
+// the coupon makes those months free.
+export type Vip = {
+  /** Unix time the free period ends (Stripe's discount.end), if known. */
+  end: number | null;
+  /** Free months, from the coupon's duration_in_months. */
+  months: number | null;
+};
+
+// Brand colours, taken from the logo: teal "Snap", purple "Gain".
+const VIP_PURPLE = '#5b2db3'; // accent (logo purple)
+const VIP_TEAL = '#167a99'; // logo teal
+const VIP_INK = '#1b1446';
+
+export function vipWelcomeEmail(sub: Stripe.Subscription, vip: Vip) {
+  const price = item(sub)?.price;
+  const amount = pounds(price?.unit_amount) ?? '£7.99';
+  const months = vip.months ?? 3;
+  // deno-lint-ignore no-explicit-any
+  const start = (sub as any).start_date as number | undefined;
+  let endTs = vip.end;
+  if (endTs == null && typeof start === 'number') {
+    const d = new Date(start * 1000);
+    d.setUTCMonth(d.getUTCMonth() + months);
+    endTs = Math.floor(d.getTime() / 1000);
+  }
+  const until = longDate(endTs);
+  const monthsText = `${months} month${months === 1 ? '' : 's'}`;
+  const subject = `Welcome to SnapGain: your VIP membership is live`;
+  const preheader = until
+    ? `${monthsText} of Premium, on us. Free until ${until}.`
+    : `${monthsText} of Premium, on us.`;
+
+  const perks = [
+    'Live cashback rates for thousands of UK shops, compared across the main cashback and rewards sites, so you always pick the highest.',
+    'Boosted and hot deals the moment they go live.',
+    'Gift-card and stacking strategies that turn one purchase into two or three rewards.',
+    'The full SnapGain guide, ready for you in your Library.',
+  ];
+  const terms = [
+    `After your free period, Premium continues at ${amount} a month${until ? `, with the first payment on ${until}` : ''}, unless you cancel.`,
+    `You can cancel online at any time in <a href="${SITE_URL}/settings" style="color:#6b7280;">Settings &rarr; Manage subscription</a>${until ? `; cancel before ${until} and you pay nothing` : ''}.`,
+    `You also have a 14-day right to cancel. See our <a href="${SITE_URL}/refund-policy" style="color:#6b7280;">Refund Policy</a>.`,
+  ];
+
+  const html = `<!doctype html><html><head><meta name="color-scheme" content="light only"></head>
+<body style="margin:0;padding:24px 12px;background:#f2f0f7;font-family:Arial,Helvetica,sans-serif;color:#111827;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${preheader}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:14px;overflow:hidden;">
+${LOGO_ROW}
+<tr><td align="center" style="padding:6px 28px 0 28px;">
+  <span style="display:inline-block;background:${VIP_PURPLE};color:#ffffff;font-size:11px;letter-spacing:3px;font-weight:bold;padding:6px 14px;border-radius:999px;">VIP MEMBER</span>
+</td></tr>
+<tr><td style="padding:18px 28px 0 28px;"><div style="height:4px;line-height:4px;font-size:0;border-radius:4px;background:${VIP_TEAL};background-image:linear-gradient(90deg,${VIP_TEAL},${VIP_PURPLE});">&nbsp;</div></td></tr>
+<tr><td style="padding:30px 28px 8px 28px;">
+  <h1 style="margin:0 0 14px 0;font-size:26px;line-height:1.25;color:${VIP_INK};">Congratulations, you&rsquo;re a SnapGain member.</h1>
+  <p style="margin:0 0 18px 0;font-size:16px;line-height:1.55;">You&rsquo;ve joined SnapGain with a VIP invitation, so your first <strong>${monthsText} of Premium are completely free</strong>. From today, every time you shop online you&rsquo;ll know exactly where to get the most money back.</p>
+</td></tr>
+<tr><td style="padding:0 28px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:2px solid ${VIP_PURPLE};border-radius:12px;background:#f5f1fc;">
+  <tr><td style="padding:18px 20px;">
+    <p style="margin:0 0 4px 0;font-size:12px;letter-spacing:2px;color:${VIP_TEAL};font-weight:bold;">YOUR VIP ACCESS</p>
+    <p style="margin:0 0 4px 0;font-size:22px;font-weight:bold;color:${VIP_INK};">${until ? `Free until ${until}` : `${monthsText} free`}</p>
+    <p style="margin:0;font-size:14px;color:#4b5563;">Nothing to pay until then.</p>
+  </td></tr></table>
+</td></tr>
+<tr><td style="padding:24px 28px 4px 28px;">
+  <p style="margin:0 0 10px 0;font-size:16px;font-weight:bold;color:${VIP_INK};">What&rsquo;s unlocked for you</p>
+  ${perks.map((p) => `<p style="margin:0 0 10px 0;font-size:15px;line-height:1.5;"><span style="color:${VIP_PURPLE};font-weight:bold;">&#10003;</span>&nbsp; ${p}</p>`).join('\n  ')}
+</td></tr>
+<tr><td align="center" style="padding:18px 28px 6px 28px;">
+  <a href="${SITE_URL}/home" style="display:inline-block;background:${VIP_PURPLE};color:#ffffff;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 30px;border-radius:10px;">Start earning now</a>
+</td></tr>
+<tr><td style="padding:18px 28px 0 28px;">
+  <p style="margin:0 0 18px 0;font-size:15px;line-height:1.55;"><strong>A quick tip:</strong> before your next online order, search the shop in SnapGain first. That one habit is where our members see the difference.</p>
+  <p style="margin:0 0 22px 0;font-size:15px;line-height:1.55;">Welcome aboard,<br><strong>Denys</strong><br><span style="color:#6b7280;">Founder, SnapGain</span></p>
+</td></tr>
+<tr><td style="padding:16px 28px 26px 28px;border-top:1px solid #eee;">
+  ${terms.map((t) => `<p style="margin:0 0 8px 0;font-size:12px;line-height:1.5;color:#6b7280;">${t}</p>`).join('\n  ')}
+  <p style="margin:12px 0 0 0;font-size:12px;line-height:1.5;color:#6b7280;">Questions? Email <a href="mailto:support@snapgain.uk" style="color:#6b7280;">support@snapgain.uk</a>.<br>${FOOTER}</p>
+</td></tr>
+</table></td></tr></table></body></html>`;
+
+  const plain = (p: string) =>
+    p.replace(/<[^>]+>/g, '').replace(/&rarr;/g, '→').replace(/&rsquo;/g, '’').replace(/&amp;/g, '&');
+  const text = [
+    'SNAPGAIN · VIP MEMBER',
+    '',
+    'Congratulations, you’re a SnapGain member.',
+    '',
+    `You’ve joined SnapGain with a VIP invitation, so your first ${monthsText} of Premium are completely free.`,
+    '',
+    until ? `YOUR VIP ACCESS: Free until ${until}. Nothing to pay until then.` : `YOUR VIP ACCESS: ${monthsText} free.`,
+    '',
+    'What’s unlocked for you:',
+    ...perks.map((p) => `- ${p}`),
+    '',
+    `Start earning now: ${SITE_URL}/home`,
+    '',
+    'A quick tip: before your next online order, search the shop in SnapGain first.',
+    '',
+    'Welcome aboard,',
+    'Denys, Founder, SnapGain',
+    '',
+    ...terms.map(plain),
+    '',
+    'Questions? Email support@snapgain.uk.',
+    FOOTER,
+  ].join('\n');
+  return { subject, html, text };
 }
 
 export function cancellationEmail(sub: Stripe.Subscription, endedNow: boolean) {
