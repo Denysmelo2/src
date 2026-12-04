@@ -27,6 +27,7 @@ import {
   cancellationEmail,
   trialStartEmail,
   trialReminderEmail,
+  firstChargeReminderEmail,
   type Vip,
 } from './emails.ts';
 
@@ -224,9 +225,106 @@ async function notify(
     // A VIP coupon replaces the standard welcome (same log row, so the
     // person still gets exactly one welcome, ever).
     const vip = await vipDiscount(sub);
+    const free = vip ? false : await firstInvoiceFree(sub);
     await sendOnce(supabase, userId, 'premium_welcome', 'first', () =>
-      vip ? vipWelcomeEmail(sub, vip) : welcomeEmail(sub)
+      vip ? vipWelcomeEmail(sub, vip) : welcomeEmail(sub, free)
     );
+  }
+}
+
+// Code trials (owner, 04/12/2026). SNAPTESTE is a promotion code people
+// type in Stripe Checkout; it makes the first invoice free. From
+// 04/12/2026 it must give 7 days, not a month: when a new subscription's
+// first invoice was made free by a coupon with metadata trial_days, the
+// subscription is switched to a trial ending trial_days after it started
+// (no proration). Stripe then charges the monthly price on that day and a
+// new monthly period starts. trial_start / trial_reminder emails follow
+// from the trialing status. Subscriptions started before the cutoff keep
+// their free month. Returns the subscription to use; never throws.
+const CODE_TRIAL_CUTOFF = 1796342400; // 2026-12-04T00:00:00Z
+async function applyCodeTrial(sub: Stripe.Subscription): Promise<Stripe.Subscription> {
+  try {
+    // deno-lint-ignore no-explicit-any
+    const s = sub as any;
+    if (sub.status !== 'active' || s.trial_end || s.cancel_at_period_end || s.cancel_at) return sub;
+    const start: number = typeof s.start_date === 'number' ? s.start_date : sub.created;
+    const now = Math.floor(Date.now() / 1000);
+    if (start < CODE_TRIAL_CUTOFF || now - start > 3 * 86400) return sub;
+    const invoiceId = idOf(s.latest_invoice);
+    if (!invoiceId) return sub;
+    // deno-lint-ignore no-explicit-any
+    const inv = (await stripe.invoices.retrieve(invoiceId, { expand: ['discounts'] })) as any;
+    if (inv.billing_reason !== 'subscription_create' || inv.total !== 0) return sub;
+    for (const d of inv.discounts ?? []) {
+      if (!d || typeof d !== 'object') continue;
+      const ref = d.coupon ?? d.source?.coupon;
+      const coupon = typeof ref === 'string' ? await stripe.coupons.retrieve(ref) : ref;
+      const days = Number(coupon?.metadata?.trial_days);
+      if (!Number.isInteger(days) || days < 1 || days > 31) continue;
+      const trialEnd = start + days * 86400;
+      if (trialEnd <= now + 3600) return sub; // too late to give the days
+      let code: string = coupon?.name || coupon?.id || 'code';
+      const promoId = typeof d.promotion_code === 'string' ? d.promotion_code : d.promotion_code?.id;
+      if (promoId) {
+        try {
+          code = (await stripe.promotionCodes.retrieve(promoId)).code;
+        } catch (_) {
+          // keep the coupon name
+        }
+      }
+      const updated = await stripe.subscriptions.update(sub.id, {
+        trial_end: trialEnd,
+        proration_behavior: 'none',
+        metadata: { trial_code: code, trial_days: String(days) },
+      });
+      console.log('[stripe-webhook] code trial', code, days, 'days on', sub.id);
+      return updated;
+    }
+  } catch (err) {
+    console.error('[stripe-webhook] code trial failed for', sub.id, err);
+  }
+  return sub;
+}
+
+// True when the subscription's first invoice was fully covered by a
+// discount (e.g. SNAPTESTE: first month free). Never throws.
+async function firstInvoiceFree(sub: Stripe.Subscription): Promise<boolean> {
+  try {
+    const id = idOf(sub.latest_invoice as string | { id: string } | null);
+    if (!id) return false;
+    const inv = await stripe.invoices.retrieve(id);
+    return inv.billing_reason === 'subscription_create' && inv.total === 0 && (inv.subtotal ?? 0) > 0;
+  } catch (err) {
+    console.warn('[stripe-webhook] first-invoice check failed:', err);
+    return false;
+  }
+}
+
+// invoice.upcoming: remind before the first real payment, when every
+// invoice so far was free (a discount or VIP code). Trials have their own
+// reminder (trial_will_end). Never throws.
+async function remindFirstCharge(supabase: Admin, invoice: Stripe.Invoice) {
+  try {
+    // deno-lint-ignore no-explicit-any
+    const inv = invoice as any;
+    const subId: string | null =
+      idOf(inv.subscription) ?? inv.parent?.subscription_details?.subscription ?? null;
+    const amountDue = typeof inv.amount_due === 'number' ? inv.amount_due : 0;
+    if (!subId || amountDue <= 0) return;
+    const sub = await stripe.subscriptions.retrieve(subId);
+    if (sub.status !== 'active') return;
+    // deno-lint-ignore no-explicit-any
+    if ((sub as any).cancel_at_period_end || (sub as any).cancel_at) return;
+    const paid = await stripe.invoices.list({ subscription: subId, status: 'paid', limit: 24 });
+    if (paid.data.some((i: Stripe.Invoice) => (i.amount_paid ?? 0) > 0)) return; // already paying
+    const userId = await syncSubscription(supabase, sub);
+    if (!userId) return;
+    const when = typeof inv.next_payment_attempt === 'number' ? inv.next_payment_attempt : null;
+    await sendOnce(supabase, userId, 'first_charge_reminder', subId, () =>
+      firstChargeReminderEmail(sub, amountDue, when)
+    );
+  } catch (err) {
+    console.error('[stripe-webhook] first-charge reminder failed:', err);
   }
 }
 
@@ -339,7 +437,9 @@ Deno.serve(async (req) => {
           break;
         }
 
-        const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+        const subscription = await applyCodeTrial(
+          await stripe.subscriptions.retrieve(subscriptionId)
+        );
         const fields = profileFields(subscription);
         if (!fields.stripe_customer_id) fields.stripe_customer_id = idOf(session.customer);
         if (!fields.plan) {
@@ -372,8 +472,9 @@ Deno.serve(async (req) => {
       case 'customer.subscription.created':
       case 'customer.subscription.updated':
       case 'customer.subscription.deleted': {
-        const subscription = await fresh(event.data.object as Stripe.Subscription);
         const ended = event.type === 'customer.subscription.deleted';
+        const current = await fresh(event.data.object as Stripe.Subscription);
+        const subscription = ended ? current : await applyCodeTrial(current);
         const userId = await syncSubscription(
           supabase,
           subscription,
@@ -396,6 +497,10 @@ Deno.serve(async (req) => {
         }
         break;
       }
+
+      case 'invoice.upcoming':
+        await remindFirstCharge(supabase, event.data.object as Stripe.Invoice);
+        break;
 
       case 'invoice.payment_succeeded':
       case 'invoice.payment_failed':
