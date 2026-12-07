@@ -1,7 +1,7 @@
 // source-alert
 //
 // Emails the owner when a source that should update every day has not
-// been verified for 48 hours. Quidco and Avios failed from 19/10/2026
+// been verified for 26 hours. Quidco and Avios failed from 19/10/2026
 // and nobody saw it for five days: the failure only showed in GitHub
 // Actions (handover 23/10, section 1, item 3).
 //
@@ -34,7 +34,11 @@ const ALERT_EMAIL = Deno.env.get('ALERT_EMAIL') || '';
 const INTERNAL_SYNC_KEY = Deno.env.get('INTERNAL_SYNC_KEY');
 const APP_URL = Deno.env.get('APP_URL') || 'https://snapgain.uk';
 
-const STALE_HOURS = 48;
+// 26 hours (owner, 07/12/2026; was 48): the check runs at 12:00 and the
+// night runs finish between 03:00 and 07:00, so one missed night leaves
+// every Mac source 29-33 hours old at the next check. With 48 the email
+// only came on the second day (the Mac runner was down 5-7/12/2026).
+const STALE_HOURS = 26;
 
 // Sources expected to update every day, as ops.data_freshness names them
 // (`fonte`), with the run that updates each one. NX joined on 01/11/2026,
