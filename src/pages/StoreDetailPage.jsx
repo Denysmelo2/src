@@ -47,7 +47,8 @@ import { DataAge } from '@/components/DataAge';
 import { AffiliateDisclosure } from '@/components/AffiliateDisclosure';
 import { platformLabel } from '@/lib/platformNames';
 import { StudentBadge } from '@/components/StudentBadge';
-import { studentOffersForStore, studentLine } from '@/lib/studentDiscount';
+import { studentOffersForStore } from '@/lib/studentDiscount';
+import { StudentOfferInfo } from '@/components/StudentOfferInfo';
 
 // 2026-05-18: collapsed from 5 tabs to 2 per Bárbara's UX feedback —
 // "as pessoas não gostam de pensar, querem a resposta pronta". The
@@ -504,19 +505,6 @@ function StoreDetailPage() {
             <p className="text-muted-foreground">
               Compare cashback, points, and gift card routes for {store.name}.
             </p>
-            {studentList.length > 0 && (
-              <ul className="mt-1 text-sm text-sky-800 space-y-0.5">
-                {studentList.map((o) => (
-                  <li key={o.platform}>
-                    {studentLine(o)}
-                    {studentList.length > 1 && o === studentList[0] && ' · best today'}
-                  </li>
-                ))}
-                <li className="text-xs text-muted-foreground">
-                  Get the code in the platform's app after verifying you're a student.
-                </li>
-              </ul>
-            )}
           </div>
           <Button
             onClick={() =>
@@ -528,6 +516,12 @@ function StoreDetailPage() {
             Compare rewards
           </Button>
         </motion.section>
+
+        {/* The full student offer (owner, 11/12/2026): every brand, general
+            or not; no calculation for a store without cashback. */}
+        {isStudent && studentList.length > 0 && (
+          <StudentOfferInfo rows={studentOffers} noCashback={cashbackOffers.length === 0} />
+        )}
 
         <AffiliateDisclosure />
 
