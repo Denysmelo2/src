@@ -38,7 +38,22 @@ Em `public.student_offers`:
   vale para a compra inteira (a regra de hoje, `generalStudentPct`);
 - `discount_gbp numeric null`: para "£5 off" e semelhantes;
 - `conditions text null`: a linha de baixo da oferta na Student Beans (por
-  exemplo "Sunday - Thursday"), ou o equivalente na UNiDAYS.
+  exemplo "Sunday - Thursday"), ou o equivalente na UNiDAYS;
+- `description text null`: o texto da oferta (Student Beans: `description`;
+  por exemplo "Present your Student Beans iD at the checkout to enjoy 20%
+  off your order.");
+- `terms text null`: os termos da oferta (Student Beans:
+  `termsAndConditions`, em texto simples, sem HTML);
+- `how_to_redeem text null`: como usar, a partir do tipo de resgate da
+  página (Student Beans: `redemptionType` + `redemptionClass`):
+  - "Show your Student Beans iD in store";
+  - "Get a code in the Student Beans app and use it at checkout";
+  - o equivalente na UNiDAYS;
+- `ends_at timestamptz null`: a data de fim da oferta (Student Beans:
+  `endDate`). Gravar só se faltar menos de 2 anos; datas como 2050 ou 2080
+  são "sem prazo".
+
+Sem links e sem códigos, como na decisão de 17/11.
 
 As linhas que já existem ficam com `is_general = true`.
 
@@ -61,7 +76,8 @@ gravar uma linha por marca e por plataforma:
    só conta no resumo.
 
 Também:
-- `channel` e `conditions` saem de cada oferta escolhida.
+- `channel`, `conditions`, `description`, `terms`, `how_to_redeem` e
+  `ends_at` saem da oferta escolhida, para **toda** oferta, geral ou não.
 - A varredura (`sweepStaleOffers`) e a trava de "não desligar mais que a
   fração habitual" continuam. Ajuste os limites se a quantidade de ofertas
   mudar muito.
@@ -74,9 +90,31 @@ Também:
 - uma marca só com "20% off mains" → 20, não geral, com o título;
 - "£5 off over £40" → 5 em `discount_gbp`, percentual null;
 - "Two Months Free Trial" → percentual null, título guardado;
+- Franco Manca: guarda `conditions` "Sunday - Thursday", a descrição, os
+  termos, `how_to_redeem` "Show your Student Beans iD in store" e
+  `channel` instore;
 - ASOS continua 10, geral.
 
 ### 3. Site (src)
+
+**Regra do dono (11/12/2026, 02:14):** para a loja que só tem desconto de
+estudante e nenhum cashback, **não há cálculo**: o site mostra a
+**informação completa da oferta**. Isso vale também para uma oferta não
+geral numa loja que tem cashback. O cashback aparece como hoje, mas sem
+conta combinada.
+
+**Informação completa da oferta**, na página da loja e no card expandido da
+busca:
+- plataforma (Student Beans ou UNiDAYS);
+- título ("20% off food and drink");
+- condições ("Sunday - Thursday");
+- onde vale: online, na loja ou os dois;
+- como usar (`how_to_redeem`);
+- descrição;
+- válido até (`ends_at`), quando houver;
+- termos, num "See terms" que abre e fecha, como o da Rakuten.
+
+Sem link e sem código. Se houver duas plataformas, mostrar as duas ofertas.
 
 Só para quem tem `is_student = true`, como hoje:
 
@@ -90,8 +128,9 @@ Só para quem tem `is_student = true`, como hoje:
   mains" ou "Student: £5 off".
 
 **Página da loja**
-- Mostra o título, as `conditions`, o canal (online, na loja ou os dois) e a
-  plataforma.
+- Mostra a informação completa da oferta, como descrito acima.
+- Uma loja sem cashback não tem rota no `/compare` e não mostra "ganho
+  estimado". Só aparece a oferta.
 
 **`/compare` e `studentMath`**
 - Só usam ofertas com `is_general = true` e com `discount_pct` preenchido.
@@ -106,5 +145,6 @@ Só para quem tem `is_student = true`, como hoje:
 - Aplicar a 0056.
 - Rodar `studentbeans` e `unidays` à mão e conferir o resumo.
 - Conferir no site, com uma conta de estudante, o Franco Manca, a Flying
-  Tiger e 5 lojas que só tenham oferta não geral.
+  Tiger e 5 lojas que só tenham oferta não geral. Cada uma deve mostrar a
+  informação completa e nenhum cálculo.
 - Avisar o dono.
