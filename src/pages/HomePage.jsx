@@ -41,6 +41,7 @@ import { displayNames } from '@/lib/displayName';
 import { recentHref } from '@/lib/recentSearch';
 import { storeCountText } from '@/lib/storeSearch';
 import { useNxStoreCount } from '@/hooks/useCatalog';
+import { DailyEmailPrompt } from '@/components/DailyEmailPrompt';
 
 /**
  * Format a date as a friendly "X ago" — used by the Recent Activities feed.
@@ -227,6 +228,8 @@ function HomePage() {
       </Helmet>
 
       <div className="container mx-auto px-4 py-8 space-y-8">
+        {/* The daily email, for existing users with it off (11/12/2026). */}
+        <DailyEmailPrompt />
         {/* ─── Welcome banner ──────────────────────────────────────── */}
         <motion.section
           initial={{ opacity: 0, y: 12 }}

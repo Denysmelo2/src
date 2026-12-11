@@ -118,6 +118,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/email/unsubscribe",
+      "destination": "/index.html"
+    },
+    {
       "source": "/library/:slug",
       "destination": "/index.html"
     },
