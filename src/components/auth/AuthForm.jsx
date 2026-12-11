@@ -200,7 +200,7 @@ function AuthForm({ mode }) {
               className="mt-0.5"
             />
             <Label htmlFor="is-student" className="text-sm font-normal leading-snug cursor-pointer">
-              I&rsquo;m a student (see Student Beans and UNiDAYS discounts)
+              I&rsquo;m a student (see Student Beans, UNiDAYS and TOTUM discounts)
             </Label>
           </motion.div>
         )}

@@ -31,6 +31,7 @@ const LABELS: Record<string, string> = {
   airtime: 'Airtime',
   studentbeans: 'Student Beans',
   unidays: 'UNiDAYS',
+  totum: 'TOTUM',
 };
 export const platformLabel = (p: string) => LABELS[String(p || '').toLowerCase()] || String(p || '');
 const retired = (p: string) => RETIRED_PLATFORMS.includes(String(p || '').toLowerCase());
@@ -258,7 +259,7 @@ export function renderDailyEmail(opts: {
       <p style="margin:0;color:#555;font-size:14px;line-height:20px;">Hi${userName ? ` ${esc(userName)}` : ''}, here are today's offers. Rates change every day: open the store page for the best route before you buy.</p>
     </td></tr>
     ${favourites.length ? section('Your favourite stores', 'Boosts of the last 24 hours first, then the best cashback and gift-card rate of each store today.', favRows, links.favourites, 'Turn off favourites emails') : ''}
-    ${hasStudent ? section('Student discounts', 'As Student Beans and UNiDAYS show them. Get the code or iD in their app after verifying you’re a student.', studentRows, links.student, 'Turn off student emails') : ''}
+    ${hasStudent ? section('Student discounts', 'As Student Beans, UNiDAYS and TOTUM show them. Get the code or iD in their app after verifying you’re a student.', studentRows, links.student, 'Turn off student emails') : ''}
     <tr><td align="center" style="padding:24px;">
       <a href="${appUrl}/home" style="display:inline-block;background-color:#7D4DFB;background-image:linear-gradient(90deg,#7D4DFB,#FF3FCE);color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Open SnapGain</a>
     </td></tr>
