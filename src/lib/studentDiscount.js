@@ -1,4 +1,4 @@
-// studentDiscount — student discounts (Student Beans, UNiDAYS) on the site.
+// studentDiscount — student discounts (Student Beans, UNiDAYS, TOTUM) on the site.
 // Handover 17/11/2026 (descontos de estudante), task 3.
 //
 // The robots (snapgain-scraper#60) write one row per store and platform to
@@ -20,7 +20,7 @@
 // Pure functions, no imports from '@/': tests/studentDiscount.test.js runs
 // them under plain Node.
 
-export const STUDENT_PLATFORM_LABEL = { studentbeans: 'Student Beans', unidays: 'UNiDAYS' };
+export const STUDENT_PLATFORM_LABEL = { studentbeans: 'Student Beans', unidays: 'UNiDAYS', totum: 'TOTUM' };
 
 export const STUDENT_WARNING =
   "Some stores don't pay cashback when a discount code is used — check the store's terms on the cashback site.";

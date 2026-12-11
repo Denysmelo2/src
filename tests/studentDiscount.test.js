@@ -62,7 +62,7 @@ test('while loading, the lists are left as they are', () => {
 // one used in the maths; any other is shown as it is.
 import {
   studentOffersForStore as offersOf, bestStudentOffer as bestOf, studentBadgeOffer, studentBadgeText as badge,
-  studentShortText, studentValidUntil, studentTermsLines, studentWhere,
+  studentShortText, studentValidUntil, studentTermsLines, studentWhere, studentPlatformLabel,
 } from '../src/lib/studentDiscount.js';
 
 const ROW = (extra) => ({ id: Math.random().toString(36).slice(2), platform: 'studentbeans', channel: 'online', ...extra });
@@ -119,4 +119,14 @@ test('search: a store with only a non-general student offer is listed for studen
   const v = studentSearchView({ stores: [{ id: 'franco' }, { id: 'asos' }], live: new Set(['asos']), student, isStudent: true });
   assert.deepEqual(v.stores.map((s) => s.id), ['franco', 'asos']);
   assert.ok(v.live.has('franco'));
+});
+
+// TOTUM (11/12/2026, src 0058): a third student platform, named on the site.
+test('TOTUM is named and compared like the other two', () => {
+  assert.equal(studentPlatformLabel('totum'), 'TOTUM');
+  const rows = [
+    ROW({ platform: 'unidays', discount_pct: 10, is_general: true, title: '10% Off' }),
+    ROW({ platform: 'totum', discount_pct: 15, is_general: true, title: 'Extra 15% off everything' }),
+  ];
+  assert.equal(bestOf(rows).platform, 'totum');
 });

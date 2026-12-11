@@ -263,7 +263,7 @@ function SettingsPage() {
               label="Student discounts (optional)"
               description={
                 sub.isStudent
-                  ? 'In the same email: the Student Beans and UNiDAYS offer of each favourite store, and new or higher student discounts of the day.'
+                  ? 'In the same email: the Student Beans, UNiDAYS and TOTUM offer of each favourite store, and new or higher student discounts of the day.'
                   : 'Only for students: switch on "I\'m a student" below first.'
               }
               checked={sub.isStudent && emailPrefs.prefs?.student === true}
@@ -401,7 +401,7 @@ function SettingsPage() {
           <CardContent>
             <ToggleRow
               id="is-student"
-              label="I'm a student (see Student Beans and UNiDAYS discounts)"
+              label="I'm a student (see Student Beans, UNiDAYS and TOTUM discounts)"
               description="Shows each store's student discount in search, on the store page and in Compare, and which of the two platforms gives more today. You get the code in the platform's app after verifying you're a student."
               checked={sub.isStudent}
               onChange={(v) => !studentSaving && setStudent(v)}
