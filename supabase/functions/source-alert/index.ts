@@ -64,6 +64,8 @@ const WATCHED: Record<string, { label: string; run: string }> = {
   // Student discounts (handover 17/11/2026; table student_offers, 0045).
   studentbeans: { label: 'Student Beans', run: '04:30 run through the Mac (scrape-daily)' },
   unidays: { label: 'UNiDAYS', run: '04:30 run through the Mac (scrape-daily)' },
+  // TOTUM (11/12/2026, src 0058/0059): last robot of the 03:00 member run.
+  totum: { label: 'TOTUM', run: '03:00 run through the Mac (member-scrape)' },
 };
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
