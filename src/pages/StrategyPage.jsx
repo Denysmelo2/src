@@ -313,7 +313,7 @@ function StrategyPage() {
                         {bestDirectAvios.toLocaleString('en-GB')} Avios direct via avios.com
                       </p>
                     ) : (
-                      <p className="text-xs font-medium text-sky-700 mt-1">
+                      <p className="text-xs font-medium text-sky-700 dark:text-sky-300 mt-1">
                         = Same as Avios eStore ({bestDirectAvios.toLocaleString('en-GB')} Avios)
                       </p>
                     )

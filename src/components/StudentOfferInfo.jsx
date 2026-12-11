@@ -6,6 +6,13 @@
 // Both platforms are shown when both have an offer. Only for users with
 // "I'm a student" (the pages decide). A non-general offer, or any offer on
 // a store with no cashback, is information only: no calculation here.
+//
+// Colours (handover 11/12/2026 d): the block was a light sky box whose
+// text used the theme's colours, unreadable in dark mode. It now sits on
+// the theme's own card colours (bg-card, text-card-foreground, muted text
+// as everywhere else), so every theme keeps its contrast, with a sky
+// accent border; the sky labels have a lighter shade in dark mode. All
+// text ≥ 4.5:1 (WCAG AA) in light and dark.
 import { GraduationCap } from 'lucide-react';
 import {
   studentOffersForStore,
@@ -21,8 +28,8 @@ function OfferBlock({ o, best }) {
   return (
     <li className="space-y-1">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <span className="text-xs font-semibold uppercase tracking-wide text-sky-800">{o.label}</span>
-        {best && <span className="text-[10px] font-semibold uppercase text-sky-700">· best today</span>}
+        <span className="text-xs font-semibold uppercase tracking-wide text-sky-800 dark:text-sky-300">{o.label}</span>
+        {best && <span className="text-[10px] font-semibold uppercase text-sky-700 dark:text-sky-300">· best today</span>}
         {o.isGeneral && <span className="text-[10px] text-muted-foreground">· {pctText(o.pct)} on the whole order</span>}
       </div>
       <div className="font-semibold leading-snug">{o.title || (o.pct != null ? `${pctText(o.pct)} off` : 'Student offer')}</div>
@@ -46,7 +53,7 @@ function OfferBlock({ o, best }) {
       {o.description && <p className="text-sm text-muted-foreground whitespace-pre-line">{o.description}</p>}
       {terms.length > 0 && (
         <details className="text-xs">
-          <summary className="cursor-pointer text-primary font-medium">See terms</summary>
+          <summary className="cursor-pointer font-medium underline underline-offset-2">See terms</summary>
           <ul className="mt-1 space-y-0.5 text-muted-foreground list-disc pl-4">
             {terms.map((t, i) => (
               <li key={i}>{t}</li>
@@ -68,8 +75,8 @@ export function StudentOfferInfo({ rows, noCashback = false, className = '' }) {
   if (!offers.length) return null;
   const general = offers.filter((o) => o.isGeneral);
   return (
-    <div className={`rounded-lg border border-sky-200 bg-sky-50/60 p-4 space-y-3 ${className}`}>
-      <div className="flex items-center gap-2 text-sky-900">
+    <div className={`rounded-lg border border-sky-300 border-l-4 border-l-sky-600 bg-card text-card-foreground p-4 space-y-3 dark:border-sky-800 dark:border-l-sky-400 ${className}`}>
+      <div className="flex items-center gap-2 text-sky-800 dark:text-sky-300">
         <GraduationCap className="w-4 h-4 shrink-0" />
         <span className="font-semibold text-sm">Student {offers.length > 1 ? 'offers' : 'offer'}</span>
       </div>

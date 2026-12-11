@@ -735,7 +735,7 @@ function RouteBox({
                   ({directAvios.toLocaleString('en-GB')} Avios direct)
                 </p>
               ) : (
-                <p className="text-xs font-medium text-sky-700 leading-snug">
+                <p className="text-xs font-medium text-sky-700 dark:text-sky-300 leading-snug">
                   = Same as Avios eStore<br />
                   ({directAvios.toLocaleString('en-GB')} Avios)
                 </p>
@@ -768,7 +768,7 @@ function RouteBox({
                   </p>
                 )}
                 {aviosCompare.winner === 'tie' && directAvios > 0 && (
-                  <p className="text-xs font-medium text-sky-700 leading-snug">
+                  <p className="text-xs font-medium text-sky-700 dark:text-sky-300 leading-snug">
                     = Same as Avios eStore<br />
                     ({directAvios.toLocaleString('en-GB')} Avios)
                   </p>

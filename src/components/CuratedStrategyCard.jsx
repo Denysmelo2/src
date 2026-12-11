@@ -161,7 +161,7 @@ function Step({ step, idx, onOpen, locked, live }) {
                   </span>
                 )}
                 {step.earn_points != null && (
-                  <span className="text-xs font-semibold text-sky-700 bg-sky-50 px-2 py-0.5 rounded">
+                  <span className="text-xs font-semibold text-sky-700 bg-sky-50 dark:text-sky-300 dark:bg-sky-950 px-2 py-0.5 rounded">
                     +{step.earn_points.toLocaleString('en-GB')}{' '}
                     {step.earn_points_program?.split(' ').slice(-1)[0] || 'pts'}
                   </span>
@@ -404,7 +404,7 @@ export function CuratedStrategyCard({
 
         {/* Bonus points footer (for compact cards collapsed) */}
         {!open && strategy.bonus_points != null && (
-          <p className="text-xs text-sky-700 font-medium">
+          <p className="text-xs text-sky-700 dark:text-sky-300 font-medium">
             + {strategy.bonus_points.toLocaleString('en-GB')}{' '}
             {strategy.bonus_points_program?.split(' ').slice(-1)[0] || 'pts'} per £100
           </p>
