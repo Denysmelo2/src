@@ -28,6 +28,7 @@ import { CuratedStrategyCard } from '@/components/CuratedStrategyCard';
 import { AutoStrategyCard } from '@/components/AutoStrategyCard';
 import { Sparkles } from 'lucide-react';
 import { resolveOpenUrl } from '@/lib/affiliateLinks';
+import { ReferralNote } from '@/components/ReferralCode';
 import { useUserFavourites, useUserWallet } from '@/hooks/useUserState';
 import { useWalletOnlyPref } from '@/hooks/useUserPrefs';
 import { computeStrategies, withSyntheticNxOffer } from '@/lib/strategies';
@@ -109,14 +110,20 @@ function CashbackOfferCard({ offer }) {
           });
           if (!href) return null;
           return (
-            <a
-              href={href}
-              target="_blank"
-              rel="sponsored noopener noreferrer"
-              className="text-sm font-medium text-primary inline-flex items-center hover:underline"
-            >
-              Open {platformLabel(offer.platform)} <ExternalLink className="w-3.5 h-3.5 ml-1" />
-            </a>
+            <div className="space-y-1">
+              <a
+                href={href}
+                target="_blank"
+                rel="sponsored noopener noreferrer"
+                className="text-sm font-medium text-primary inline-flex items-center hover:underline"
+              >
+                Open {platformLabel(offer.platform)} <ExternalLink className="w-3.5 h-3.5 ml-1" />
+              </a>
+              {/* The owner's referral: a code, or "Join here first" when
+                  this link opens the shop's page on the platform
+                  (11/12/2026). */}
+              <ReferralNote platform={offer.platform} href={href} className="px-0" />
+            </div>
           );
         })()}
       </CardContent>

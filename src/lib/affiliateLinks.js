@@ -212,10 +212,21 @@ export function getReferral(platform) {
 // to the owner's referral link. The route keeps that button and adds a
 // line under it for someone who has no account yet. Keys: the programme
 // names as point offers spell them (point_offers.airline), normalised.
+//
+// 11/12/2026 (owner: "make sure my links are active whenever SnapGain
+// sends a user to a cashback platform"): Quidco's offer rows open the
+// shop's page on Quidco (quidco.com/merchant/<shop>/), and its gift-card
+// shop opens giftcards.quidco.com/giftcards/<brand>: neither carries the
+// referral, so they get the line too. TopCashback the same, for when its
+// offers come back. JamDoughnut and EverUp rows already open the referral
+// link; NX and Rakuten give the referral as a code (ReferralCode shows it).
 const JOIN_FIRST = {
   avios: { key: 'avios', name: 'Avios' },
   british_airways_avios: { key: 'avios', name: 'Avios' },
   ba_avios: { key: 'avios', name: 'Avios' },
+  quidco: { key: 'quidco', name: 'Quidco' },
+  quidco_giftcards: { key: 'quidco', name: 'Quidco' },
+  topcashback: { key: 'topcashback', name: 'TopCashback' },
 };
 
 /**
@@ -228,7 +239,7 @@ export function joinFirst(platform, openUrl) {
   if (!j) return null;
   const url = getReferral(j.key).url;
   if (!url || url === openUrl) return null;
-  return { url, text: `No ${j.name} account yet? Join here first` };
+  return { url, name: j.name, text: `No ${j.name} account yet? Join here first` };
 }
 
 /** getReferral(platform) plus the join-first line when there is one. */

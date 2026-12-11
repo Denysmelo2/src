@@ -28,6 +28,7 @@ import { hiddenBeforeIso } from '@/lib/dataFreshness';
 import { StoreLogo } from '@/components/StoreLogo';
 import { FilterChip } from '@/components/FilterChip';
 import { resolveOpenUrl } from '@/lib/affiliateLinks';
+import { ReferralNote } from '@/components/ReferralCode';
 import { cn } from '@/lib/utils';
 import { AffiliateDisclosure } from '@/components/AffiliateDisclosure';
 import { platformLabel } from '@/lib/platformNames';
@@ -640,10 +641,14 @@ function HotDealCard({ deal }) {
 
   if (!href) return <div>{inner}</div>;
   if (external) {
+    // The owner's referral under the card, outside its link (11/12/2026).
     return (
-      <a href={href} target="_blank" rel="sponsored noopener noreferrer" className="block">
-        {inner}
-      </a>
+      <div className="space-y-1">
+        <a href={href} target="_blank" rel="sponsored noopener noreferrer" className="block">
+          {inner}
+        </a>
+        <ReferralNote platform={deal.platform} href={href} />
+      </div>
     );
   }
   return (
@@ -887,10 +892,14 @@ function OrganicTopDealCard({ offer, isBest = false, behindText = null }) {
 
   if (!href) return <div>{inner}</div>;
   if (external) {
+    // The owner's referral under the card, outside its link (11/12/2026).
     return (
-      <a href={href} target="_blank" rel="sponsored noopener noreferrer" className="block h-full">
-        {inner}
-      </a>
+      <div className="h-full flex flex-col gap-1">
+        <a href={href} target="_blank" rel="sponsored noopener noreferrer" className="block flex-1">
+          {inner}
+        </a>
+        <ReferralNote platform={offer.platform} href={href} />
+      </div>
     );
   }
   return (
