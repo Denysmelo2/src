@@ -57,3 +57,66 @@ test('while loading, the lists are left as they are', () => {
   assert.deepEqual(studentSearchView({ stores: STORES, live: null, student: STUDENT, isStudent: false }).stores, STORES);
   assert.deepEqual(studentSearchView({ stores: STORES, live: LIVE, student: null, isStudent: true }).live, LIVE);
 });
+
+// Every brand (handover 11/12/2026, src 0056): a general offer is the only
+// one used in the maths; any other is shown as it is.
+import {
+  studentOffersForStore as offersOf, bestStudentOffer as bestOf, studentBadgeOffer, studentBadgeText as badge,
+  studentShortText, studentValidUntil, studentTermsLines, studentWhere,
+} from '../src/lib/studentDiscount.js';
+
+const ROW = (extra) => ({ id: Math.random().toString(36).slice(2), platform: 'studentbeans', channel: 'online', ...extra });
+
+test('a non-general offer is never the one used in the maths', () => {
+  const rows = [
+    ROW({ platform: 'studentbeans', discount_pct: 20, is_general: false, title: '20% off mains' }),
+    ROW({ platform: 'unidays', discount_pct: 10, is_general: true, title: '10% Off' }),
+  ];
+  assert.equal(bestOf(rows).platform, 'unidays');
+  assert.equal(bestOf(rows).pct, 10);
+  // Only non-general offers: nothing to calculate.
+  assert.equal(bestOf([rows[0]]), null);
+  // Both are shown, general first.
+  assert.deepEqual(offersOf(rows).map((o) => [o.label, o.isGeneral]), [['UNiDAYS', true], ['Student Beans', false]]);
+});
+
+test('badges: "Student −20%" for a general offer, the short text for any other', () => {
+  assert.equal(badge(studentBadgeOffer([ROW({ discount_pct: 20, is_general: true, title: '20% off food and drink' })])), 'Student −20%');
+  assert.equal(badge(studentBadgeOffer([ROW({ discount_pct: 20, is_general: false, title: '20% off mains' })])), 'Student: 20% off mains');
+  assert.equal(badge(studentBadgeOffer([ROW({ discount_pct: null, discount_gbp: 5, is_general: false, title: '£5 off over £40' })])), 'Student: £5 off');
+  assert.equal(badge(studentBadgeOffer([ROW({ discount_pct: null, is_general: false, title: 'Two Months Free Trial' })])), 'Student: Two Months Free Trial');
+  assert.equal(
+    studentShortText({ title: 'Up to 30% Off Selected Lines+ an Extra 5% Student Discount', pct: 30 }),
+    'Up to 30% Off Selected Lines+…'
+  );
+});
+
+test('before src 0056 (no is_general column) every row is a general discount, as before', () => {
+  const o = offersOf([ROW({ discount_pct: '15' })])[0];
+  assert.equal(o.isGeneral, true);
+  assert.equal(badge(o), 'Student −15%');
+});
+
+test('the full offer: where, how, until when and the terms', () => {
+  const o = offersOf([
+    ROW({
+      discount_pct: 20, is_general: true, title: '20% off food and drink', channel: 'instore',
+      conditions: 'Sunday - Thursday', how_to_redeem: 'Show your Student Beans iD in store',
+      description: 'Present your Student Beans iD at the checkout.', terms: '20% off total bill.\nMinimum spend £12.',
+      ends_at: '2027-01-31T23:59:00Z',
+    }),
+  ])[0];
+  assert.equal(studentWhere(o), 'In store');
+  assert.equal(o.conditions, 'Sunday - Thursday');
+  assert.equal(o.howToRedeem, 'Show your Student Beans iD in store');
+  assert.equal(studentValidUntil(o), 'Valid until 31 Jan 2027');
+  assert.deepEqual(studentTermsLines(o), ['20% off total bill.', 'Minimum spend £12.']);
+  assert.equal(studentValidUntil({ endsAt: null }), null);
+});
+
+test('search: a store with only a non-general student offer is listed for students (Franco Manca)', () => {
+  const student = new Map([['franco', studentBadgeOffer([ROW({ discount_pct: 20, is_general: false, title: '20% off mains' })])]]);
+  const v = studentSearchView({ stores: [{ id: 'franco' }, { id: 'asos' }], live: new Set(['asos']), student, isStudent: true });
+  assert.deepEqual(v.stores.map((s) => s.id), ['franco', 'asos']);
+  assert.ok(v.live.has('franco'));
+});

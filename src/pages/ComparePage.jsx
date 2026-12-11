@@ -56,7 +56,7 @@ import { useUserWallet, useBestCard, useRecentSearches } from '@/hooks/useUserSt
 import { recentQuery } from '@/lib/recentSearch';
 import { useWalletOnlyPref } from '@/hooks/useUserPrefs';
 import { useSubscription } from '@/hooks/useSubscription';
-import { computeStrategies, searchStepTitle } from '@/lib/strategies';
+import { computeStrategies, searchStepTitle, withSyntheticNxOffer } from '@/lib/strategies';
 import { rankStores, hasNoOffers, storeCountText } from '@/lib/storeSearch';
 import { StoreLogo } from '@/components/StoreLogo';
 import { CuratedStrategyCard } from '@/components/CuratedStrategyCard';
@@ -69,7 +69,8 @@ import { oldestVerifiedAt, reviewedLabel } from '@/lib/dataFreshness';
 import { curatedGbp, cardLine } from '@/lib/curatedReturn';
 import { PumpUpBadge } from '@/components/PumpUpBadge';
 import { StudentBadge } from '@/components/StudentBadge';
-import { studentSearchView } from '@/lib/studentDiscount';
+import { studentSearchView, studentOffersForStore } from '@/lib/studentDiscount';
+import { StudentOfferInfo } from '@/components/StudentOfferInfo';
 import { rankRoutes, splitCurated, mergeCopies } from '@/lib/rankRoutes';
 import { withCard, cardInclLine } from '@/lib/cardEarn';
 import { explainBest } from '@/lib/explainBest';
@@ -1282,6 +1283,13 @@ function ComparePage() {
   // Stacked routes are a subscriber feature, same rule as the store and
   // strategy pages (owner, 18/10/2026). Admins see everything.
   const canSeeStacks = isPremium || isAdmin;
+  // Student offers shown as information (11/12/2026) and whether the store
+  // has any cashback (real or NX's synthetic one) to calculate with.
+  const studentInfoShown = useMemo(() => studentOffersForStore(studentOffers).length > 0, [studentOffers]);
+  const storeHasNoCashback = useMemo(
+    () => withSyntheticNxOffer(cashbackOffers, selected).length === 0,
+    [cashbackOffers, selected]
+  );
 
   const userWalletForStrategy = useMemo(
     () => buildWalletFilter({ walletOnly, wallet }),
@@ -1526,13 +1534,19 @@ function ComparePage() {
             transition={{ duration: 0.4 }}
             className="space-y-3"
           >
+            {/* The full student offer (owner, 11/12/2026), for students:
+                every brand, general or not. A store with no cashback has
+                no route and no estimated gain, only this. */}
+            {!offersLoading && isStudent && studentInfoShown && (
+              <StudentOfferInfo rows={studentOffers} noCashback={storeHasNoCashback} />
+            )}
             {offersLoading ? (
               <Card>
                 <CardContent className="py-12 text-center text-muted-foreground">
                   Calculating…
                 </CardContent>
               </Card>
-            ) : rankedRoutes.length === 0 ? (
+            ) : rankedRoutes.length === 0 && isStudent && studentInfoShown ? null : rankedRoutes.length === 0 ? (
               <Card>
                 <CardContent className="py-10 text-center space-y-2">
                   <p className="text-muted-foreground">

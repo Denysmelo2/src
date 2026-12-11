@@ -423,7 +423,12 @@ export function computeStrategies({
   // tracked its 10% with a Student Beans code on Charlotte Tilbury. The
   // best of Student Beans and UNiDAYS today, named alone. Shown to every
   // student (not a subscriber-only stack): it is the student feature.
-  const student = bestStudentOffer(studentOffers);
+  // Only a GENERAL offer (N% on the whole order) is ever in a calculation,
+  // and only for a store that has cashback (owner, 11/12/2026, 02:14): a
+  // store with a student offer and no cashback shows the full offer as
+  // information (components/StudentOfferInfo.jsx), with no route and no
+  // estimated gain. "20% off mains" is never 20% of the purchase.
+  const student = cashbackOffersWithNx.length > 0 ? bestStudentOffer(studentOffers) : null;
   if (student) {
     const sMath = studentMath(numAmount, student.pct);
     const studentLayer = {

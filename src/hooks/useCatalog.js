@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/customSupabaseClient';
 import { hiddenBeforeIso } from '@/lib/dataFreshness';
 import { computeCuratedLive, liveStepKind, stepStoreSlugs } from '@/lib/curatedReturn';
-import { bestStudentOffer } from '@/lib/studentDiscount';
+import { studentBadgeOffer } from '@/lib/studentDiscount';
 
 /**
  * useStores — list of UK retailers from public.stores.
@@ -216,7 +216,7 @@ export function useLiveStoreIds(storeIds) {
       }
     }
     Promise.all(requests)
-      .then((results) => {
+      .then(async (results) => {
         if (!alive) return;
         const found = new Set();
         for (const { data, error } of results) {
@@ -369,10 +369,20 @@ export function useStoreOffers(storeId) {
           .eq('store_id', storeId)
           .eq('is_active', true)
           .not('terms', 'is', null),
+        // The full student offer (src 0056, 11/12/2026): general or not,
+        // £ amount, conditions, text, terms, how to redeem, end date. On
+        // its own like the two above: before 0056 this read fails and the
+        // rows stay what they were (every one a general discount).
+        supabase
+          .from('student_offers')
+          .select('id, is_general, discount_gbp, conditions, description, terms, how_to_redeem, ends_at')
+          .eq('store_id', storeId)
+          .eq('is_active', true)
+          .gte('last_verified_at', cutoff),
       ]);
     };
 
-    const apply = ([cbRes, ptRes, gcRes, bnRes, stRes, snRes, tmRes]) => {
+    const apply = ([cbRes, ptRes, gcRes, bnRes, stRes, snRes, tmRes, sxRes]) => {
       if (!alive) return;
       const sourceNames = new Map(snRes?.error ? [] : (snRes?.data || []).map((r) => [r.id, r.source_name]));
       const terms = new Map(tmRes?.error ? [] : (tmRes?.data || []).map((r) => [r.id, r.terms]));
@@ -391,7 +401,10 @@ export function useStoreOffers(storeId) {
       else setGiftCardOffers(gcRes.data || []);
       // A missing bonus table must not hide the other offers.
       setBonusOffers(bnRes.error ? [] : bnRes.data || []);
-      setStudentOffers(stRes.error ? [] : stRes.data || []);
+      const studentExtra = new Map(sxRes?.error ? [] : (sxRes?.data || []).map((r) => [r.id, r]));
+      setStudentOffers(
+        stRes.error ? [] : (stRes.data || []).map((r) => ({ ...r, ...(studentExtra.get(r.id) || {}) }))
+      );
       setLoading(false);
     };
 
@@ -413,6 +426,23 @@ export function useStoreOffers(storeId) {
   }, [storeId]);
 
   return { cashbackOffers, pointOffers, giftCardOffers, bonusOffers, studentOffers, loading, error };
+}
+
+/** is_general and discount_gbp of the student rows of these stores (src
+ *  0056), by row id; empty before 0056 (every row then is general). */
+async function readStudentExtra(storeIds, cutoff) {
+  const out = new Map();
+  for (let i = 0; i < storeIds.length; i += 100) {
+    const { data, error } = await supabase
+      .from('student_offers')
+      .select('id, is_general, discount_gbp')
+      .in('store_id', storeIds.slice(i, i + 100))
+      .eq('is_active', true)
+      .gte('last_verified_at', cutoff);
+    if (error) return new Map();
+    for (const r of data || []) out.set(r.id, r);
+  }
+  return out;
 }
 
 /**
@@ -441,14 +471,14 @@ export function useStudentStoreMap(storeIds) {
       requests.push(
         supabase
           .from('student_offers')
-          .select('store_id, platform, discount_pct, channel')
+          .select('id, store_id, platform, discount_pct, channel, title')
           .in('store_id', ids.slice(i, i + 100))
           .eq('is_active', true)
           .gte('last_verified_at', cutoff)
       );
     }
     Promise.all(requests)
-      .then((results) => {
+      .then(async (results) => {
         if (!alive) return;
         const rowsByStore = new Map();
         for (const { data, error } of results) {
@@ -463,9 +493,15 @@ export function useStudentStoreMap(storeIds) {
             rowsByStore.get(r.store_id).push(r);
           }
         }
+        // Since 11/12/2026 every store with a student offer is listed for
+        // students, and its badge shows the best general offer or, without
+        // one, the other offer's short text (lib/studentDiscount.js).
+        // is_general / discount_gbp are read on their own (src 0056).
+        const extra = await readStudentExtra([...rowsByStore.keys()], cutoff);
+        if (!alive) return;
         const out = new Map();
         for (const [id, rows] of rowsByStore) {
-          const best = bestStudentOffer(rows);
+          const best = studentBadgeOffer(rows.map((r) => ({ ...r, ...(extra.get(r.id) || {}) })));
           if (best) out.set(id, best);
         }
         setMap(out);
