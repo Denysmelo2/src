@@ -56,7 +56,7 @@ import { curatedHeadline, liveStepKind, norm } from '@/lib/curatedReturn';
 import { DataAge } from '@/components/DataAge';
 import { LiveCompare } from '@/components/LiveCompare';
 import { ReferralCode } from '@/components/ReferralCode';
-import { getReferral } from '@/lib/affiliateLinks';
+import { getReferral, referralFor } from '@/lib/affiliateLinks';
 import { usePlatformReferrals } from '@/hooks/usePlatformReferrals';
 import { platformLabel } from '@/lib/platformNames';
 
@@ -209,7 +209,7 @@ function Step({ step, idx, onOpen, locked, live }) {
         {/* The platform's referral code under its "Open" (handover
             "testes reais", 24/11/2026, task 2). */}
         {hasAction && referralPlatform && !locked && (
-          <ReferralCode referral={getReferral(referralPlatform)} className="mt-2" />
+          <ReferralCode referral={referralFor(referralPlatform, actionUrl)} className="mt-2" />
         )}
       </div>
     </li>

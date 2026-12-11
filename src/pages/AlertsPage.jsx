@@ -19,6 +19,7 @@ import {
 import { useAlerts } from '@/hooks/useAlerts';
 import { StoreLogo } from '@/components/StoreLogo';
 import { resolveOpenUrl } from '@/lib/affiliateLinks';
+import { ReferralNote } from '@/components/ReferralCode';
 import { platformLabel } from '@/lib/platformNames';
 
 function fmtTimeAgo(iso) {
@@ -174,9 +175,11 @@ function AlertsPage() {
                 </Card>
               );
               return href ? (
-                <Link key={deal.id} to={href}>
-                  {inner}
-                </Link>
+                <div key={deal.id} className="space-y-1">
+                  <Link to={href}>{inner}</Link>
+                  {/* The owner's referral, outside the link (11/12/2026). */}
+                  <ReferralNote platform={deal.platform} href={href} />
+                </div>
               ) : (
                 <div key={deal.id}>{inner}</div>
               );
