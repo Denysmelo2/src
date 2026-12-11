@@ -33,6 +33,7 @@ import WalletPage from '@/pages/WalletPage';
 import AlertsPage from '@/pages/AlertsPage';
 import LibraryPage from '@/pages/LibraryPage';
 import EbookPage from '@/pages/EbookPage';
+import EmailUnsubscribePage from '@/pages/EmailUnsubscribePage';
 import AdminHotDealsPage from '@/pages/AdminHotDealsPage';
 import AdminPlatformChangesPage from '@/pages/AdminPlatformChangesPage';
 import AdminRatesPage from '@/pages/AdminRatesPage';
@@ -157,6 +158,8 @@ function AppContent() {
             <LibraryPage />
           </ProtectedRoute>
         } />
+        {/* "Turn off" links of the daily email: no sign-in (11/12/2026). */}
+        <Route path="/email/unsubscribe" element={<EmailUnsubscribePage />} />
         <Route path="/library/:slug" element={<EbookPage />} />
         <Route path="/library/:slug/:chapter" element={<EbookPage />} />
         <Route path="/admin/hot-deals" element={

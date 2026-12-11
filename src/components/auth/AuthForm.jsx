@@ -13,6 +13,7 @@ import { OAuthButtons } from '@/components/auth/OAuthButtons';
 import { PasswordInput, isPasswordValid } from '@/components/auth/PasswordInput';
 import { useAuthCaptcha } from '@/components/auth/AuthCaptcha';
 import { isPwnedPassword, PWNED_MESSAGE } from '@/lib/pwnedPassword';
+import { signupEmailMetadata } from '@/lib/emailPrefs';
 
 const containerVariants = {
   hidden: { opacity: 0, y: 20 },
@@ -38,6 +39,10 @@ function AuthForm({ mode }) {
   // "I'm a student" (handover 17/11/2026), off by default. Sent as user
   // metadata; handle_new_user() copies it to user_profiles.is_student.
   const [isStudent, setIsStudent] = useState(false);
+  // The daily email (handover 11/12/2026 (c), owner's decision 1): ticked
+  // by default and clear to untick (soft opt-in). Sent as user metadata;
+  // the 0057 trigger writes user_notification_prefs from it.
+  const [dailyEmail, setDailyEmail] = useState(true);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -117,6 +122,7 @@ function AuthForm({ mode }) {
             name,
             ...(phoneClean ? { phone: phoneClean } : {}),
             ...(isStudent ? { is_student: true } : {}),
+            ...signupEmailMetadata(dailyEmail),
           },
           captchaToken: captcha.token,
         });
@@ -195,6 +201,21 @@ function AuthForm({ mode }) {
             />
             <Label htmlFor="is-student" className="text-sm font-normal leading-snug cursor-pointer">
               I&rsquo;m a student (see Student Beans and UNiDAYS discounts)
+            </Label>
+          </motion.div>
+        )}
+        {!isLogin && (
+          <motion.div variants={itemVariants} className="flex items-start gap-2">
+            <Checkbox
+              id="daily-email"
+              checked={dailyEmail}
+              onCheckedChange={(v) => setDailyEmail(v === true)}
+              className="mt-0.5"
+            />
+            <Label htmlFor="daily-email" className="text-sm font-normal leading-snug cursor-pointer">
+              Send me a daily email with offers from my favourite stores
+              {isStudent ? ' and my student discounts' : ''}. You can turn it off in one click from any
+              email, or in Settings.
             </Label>
           </motion.div>
         )}

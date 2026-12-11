@@ -22,6 +22,9 @@ import { Label } from '@/components/ui/label';
 import { supabase } from '@/lib/customSupabaseClient';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { useSubscription } from '@/hooks/useSubscription';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useEmailPrefs } from '@/hooks/useEmailPrefs';
+import { turnOnPatch } from '@/lib/emailPrefs';
 import { useUserWallet } from '@/hooks/useUserState';
 import { usePlatforms, useMilesPrograms } from '@/hooks/useCatalog';
 
@@ -306,6 +309,13 @@ function OnboardingPage() {
     [user]
   );
 
+  // The daily email checkbox: only for an account that did not answer it
+  // on the signup form (Google sign-up) and has no choice saved yet.
+  const emailPrefs = useEmailPrefs();
+  const [dailyEmail, setDailyEmail] = useState(true);
+  const askDailyEmail =
+    !!user && user.app_metadata?.provider !== 'email' && emailPrefs.prefs != null && !emailPrefs.prefs.exists;
+
   // If profile already onboarded, skip the page entirely
   if (!sub.loading && sub.profile?.onboarding_done) {
     return <Navigate to="/home" replace />;
@@ -313,6 +323,13 @@ function OnboardingPage() {
 
   const finish = async () => {
     if (user) {
+      // The daily email for a Google sign-up (handover 11/12/2026 (c)):
+      // asked here, ticked by default; an email sign-up answered on the
+      // signup form already.
+      if (askDailyEmail) {
+        const patch = dailyEmail ? turnOnPatch(sub.isStudent) : { favourites_email_enabled: false };
+        await emailPrefs.save(patch).catch(() => {});
+      }
       try {
         // Upsert so we still flip the flag even if the profile row
         // wasn't pre-created by a trigger on signup.
@@ -385,6 +402,22 @@ function OnboardingPage() {
             {stepNodes[step]}
           </motion.div>
         </AnimatePresence>
+
+        {askDailyEmail && (
+          <label htmlFor="onboarding-daily-email" className="mt-4 flex items-start gap-2 text-sm cursor-pointer">
+            <Checkbox
+              id="onboarding-daily-email"
+              checked={dailyEmail}
+              onCheckedChange={(v) => setDailyEmail(v === true)}
+              className="mt-0.5"
+            />
+            <span>
+              Send me a daily email with offers from my favourite stores
+              {sub.isStudent ? ' and my student discounts' : ''}. You can turn it off in one click from any
+              email, or in Settings.
+            </span>
+          </label>
+        )}
 
         <div className="text-center mt-4">
           <button

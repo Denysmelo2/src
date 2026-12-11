@@ -43,6 +43,8 @@ import { loadUserPrefs, saveUserPrefs } from '@/lib/userPrefs';
 import { notifyPrefsChanged } from '@/hooks/useUserPrefs';
 import { applyDisplaySettings } from '@/lib/displaySettings';
 import { cn } from '@/lib/utils';
+import { useEmailPrefs } from '@/hooks/useEmailPrefs';
+import { ALL_OFF, favouritesPatch } from '@/lib/emailPrefs';
 import { useTranslation } from '@/lib/i18n';
 
 /** Theme metadata that doesn't translate (icons, swatches). Labels
@@ -87,13 +89,11 @@ function SettingsPage() {
 
   const [prefs, setPrefs] = useState(null);
   const [saving, setSaving] = useState(false);
-  // DB-backed boost-email toggle. Separate from `prefs` (which is
-  // localStorage-ish display settings) because this drives the
-  // daily-boost-digest edge function and must persist server-side.
-  // Default OFF (2026-10-17, legal package C): the digest is an optional
-  // email, so it needs an opt-in (PECR reg 22). A user only gets it after
-  // switching it on here, which writes boost_email_enabled = true.
-  const [boostEmailEnabled, setBoostEmailEnabled] = useState(false);
+  // The daily email's switches (src 0057, handover 11/12/2026 (c)):
+  // favourites (with the boosts first) and student discounts. Opt-in
+  // (PECR reg 22); every email also has links to switch them off without
+  // signing in (email-unsubscribe).
+  const emailPrefs = useEmailPrefs();
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
 
@@ -112,46 +112,25 @@ function SettingsPage() {
     loadUserPrefs(user.id).then((p) => {
       if (alive) setPrefs(p);
     });
-    // DB-backed notification prefs. No row = not opted in = OFF. (The
-    // table column still defaults to true; daily-boost-digest now only
-    // sends to rows with boost_email_enabled = true. DB default change
-    // is left to the migrations package.)
-    supabase
-      .from('user_notification_prefs')
-      .select('boost_email_enabled')
-      .eq('user_id', user.id)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!alive) return;
-        setBoostEmailEnabled(data?.boost_email_enabled === true);
-      });
     return () => {
       alive = false;
     };
   }, [user]);
 
-  // Handle ?notifications=off from email unsubscribe links — one-click
-  // disable, then clear the query param so refresh doesn't re-apply.
+  // Handle ?notifications=off (links in emails sent before 11/12/2026):
+  // every daily email off, then clear the query param so a refresh
+  // doesn't re-apply.
   useEffect(() => {
-    if (!user) return;
+    if (!user || emailPrefs.loading) return;
     if (searchParams.get('notifications') !== 'off') return;
-    setBoostEmailEnabled(false);
-    supabase
-      .from('user_notification_prefs')
-      .upsert(
-        { user_id: user.id, boost_email_enabled: false },
-        { onConflict: 'user_id' }
-      )
-      .then(() => {
-        toast({ title: 'Boost emails turned off.' });
-        const next = new URLSearchParams(searchParams);
-        next.delete('notifications');
-        setSearchParams(next, { replace: true });
-      });
-    // toast + setSearchParams identities are stable enough here that
-    // we don't need them in deps.
+    emailPrefs.save(ALL_OFF).then(() => {
+      toast({ title: 'Daily emails turned off.' });
+      const next = new URLSearchParams(searchParams);
+      next.delete('notifications');
+      setSearchParams(next, { replace: true });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, searchParams]);
+  }, [user, searchParams, emailPrefs.loading]);
 
   // "I'm a student" (handover 17/11/2026): user_profiles.is_student, which
   // the user may change on their own row only (migration 0045).
@@ -172,23 +151,10 @@ function SettingsPage() {
     toast({ title: value ? 'Student discounts on.' : 'Student discounts off.' });
   };
 
-  const setBoostEmail = async (value) => {
-    if (!user) return;
-    setBoostEmailEnabled(value);
-    const { error } = await supabase
-      .from('user_notification_prefs')
-      .upsert(
-        { user_id: user.id, boost_email_enabled: value },
-        { onConflict: 'user_id' }
-      );
+  const saveEmail = async (patch) => {
+    const error = await emailPrefs.save(patch);
     if (error) {
-      // Rollback UI on failure.
-      setBoostEmailEnabled(!value);
-      toast({
-        title: "Couldn't save preference",
-        description: error.message,
-        variant: 'destructive',
-      });
+      toast({ title: "Couldn't save preference", description: error.message, variant: 'destructive' });
     }
   };
 
@@ -272,23 +238,37 @@ function SettingsPage() {
           </p>
         </motion.div>
 
-        {/* ─── Boost e-mail for favourite stores (DB-backed, drives the
-              daily-boost-digest function). At the top: it is the only
-              notification SnapGain sends (owner's tests 21/11/2026, D2). */}
-        <Card id="boost-email" className="scroll-mt-24 border-primary/30">
+        {/* ─── Daily email (src 0057, handover 11/12/2026 (c)): one email a
+              day, two parts, each with its own switch. It replaces the
+              boost email: the boosts come first in it. At the top: it is
+              the only notification SnapGain sends. */}
+        <Card id="daily-email" className="scroll-mt-24 border-primary/30">
+          <span id="boost-email" className="block -mt-24 pt-24" aria-hidden="true" />
           <CardHeader className="pb-3">
             <CardTitle className="text-lg flex items-center gap-2">
               <Bell className="w-5 h-5 text-primary" />
-              Boost email for your favourite stores
+              Daily email
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             <ToggleRow
-              id="boost-email-switch"
-              label="Email me when a favourite store gets a boost (optional, off unless you switch it on)"
-              description="At most one email a day, sent around 11am UK time, when a store you've favourited gets a boost or a higher rate on a cashback site, a gift-card app or the Avios eStore. Every email has a link to turn it off, or switch it off here at any time."
-              checked={boostEmailEnabled}
-              onChange={setBoostEmail}
+              id="favourites-email-switch"
+              label="Offers from my favourite stores (optional)"
+              description="One email a day, around 11am UK time: today's best cashback and gift-card rate of every store you've favourited, with the boosts of the last 24 hours first. Every email has a link to turn it off without signing in."
+              checked={emailPrefs.prefs?.favourites === true}
+              onChange={(v) => saveEmail(favouritesPatch(v))}
+            />
+            <ToggleRow
+              id="student-email-switch"
+              label="Student discounts (optional)"
+              description={
+                sub.isStudent
+                  ? 'In the same email: the Student Beans and UNiDAYS offer of each favourite store, and new or higher student discounts of the day.'
+                  : 'Only for students: switch on "I\'m a student" below first.'
+              }
+              checked={sub.isStudent && emailPrefs.prefs?.student === true}
+              onChange={(v) => saveEmail({ student_email_enabled: v })}
+              disabled={!sub.isStudent}
             />
             <Link to="/profile" className="text-xs font-semibold text-primary hover:underline">
               Choose your favourite stores
@@ -763,7 +743,7 @@ function ThemeSwatchButton({ id, label, swatch, hint, active, onClick }) {
   );
 }
 
-function ToggleRow({ id, label, description, checked, onChange }) {
+function ToggleRow({ id, label, description, checked, onChange, disabled = false }) {
   return (
     <div className="flex items-start justify-between gap-3 py-1">
       <div className="flex-1 min-w-0">
@@ -774,7 +754,7 @@ function ToggleRow({ id, label, description, checked, onChange }) {
           <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
         )}
       </div>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+      <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </div>
   );
 }
