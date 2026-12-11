@@ -7,7 +7,7 @@ export function StudentBadge({ best, withTitle = true }) {
   if (!best) return null;
   return (
     <span
-      className="inline-block shrink-0 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-800"
+      className="inline-block shrink-0 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-800 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-200"
       title={withTitle ? studentLine(best) : undefined}
     >
       {studentBadgeText(best)}

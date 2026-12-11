@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bestUserCard, cardSpend, cardGain, withCard, addToDisplay, cardInclLine, cardValuePerPound } from '../src/lib/cardEarn.js';
+import { bestUserCard, cardSpend, cardGain, withCard, addToDisplay, cardInclLine, cardValuePerPound, cardUnits, addUnitsToDisplay } from '../src/lib/cardEarn.js';
 
 const platformCards = [
   { code: 'chase-uk', name: 'Chase UK Debit', card_earn_rate: 1, card_earn_unit: 'pct' },
@@ -65,4 +65,54 @@ test('displays: ranges, points and mixed', () => {
   assert.equal(addToDisplay('600 Avios', 1), '600 Avios + £1.00');
   assert.equal(addToDisplay('£5.10 + 600 Avios', 0.95), '£6.05 + 600 Avios');
   assert.equal(addToDisplay('£5.00', 0), '£5.00');
+});
+
+// Handover 11/12/2026 (d): a card that earns Avios or points shows them.
+const avCard = bestUserCard([{ card_provider: 'barclaycard-avios' }], platformCards);
+const mrCard = bestUserCard([{ card_provider: 'amex-gold' }], platformCards);
+
+test('Avios card: big number in Avios, line with ≈ £ on flights, ranking in £', () => {
+  const route = { source: 'auto', strategy: { type: 'cashback', layers: [{ kind: 'cashback' }] }, gbpReturn: 23.5, gbpReturnDisplay: '£23.50' };
+  const r = withCard(route, 85.9, avCard); // 85.9 × 1 → 85 Avios, rounded down
+  assert.equal(r.cardUnits, 85);
+  assert.equal(r.cardGbp, 0.78); // 85 × £0.0092
+  assert.equal(r.gbpReturn, 24.28);
+  assert.equal(r.gbpReturnDisplay, '£23.50 + 85 Avios');
+  assert.equal(cardInclLine(r), 'incl. 85 Avios from your Barclaycard Avios (≈ £0.78 when used on flights)');
+});
+
+test('Avios card on a route that already earns Avios: they add up', () => {
+  const route = { source: 'auto', strategy: { type: 'stack', layers: [{ kind: 'cashback' }, { kind: 'points' }] }, gbpReturn: 18.13, gbpReturnDisplay: '£15.00 + 340 Avios' };
+  assert.equal(withCard(route, 85, avCard).gbpReturnDisplay, '£15.00 + 425 Avios');
+  const big = { source: 'auto', strategy: { type: 'points', layers: [{ kind: 'points' }] }, gbpReturn: 322, gbpReturnDisplay: '35,000 Avios' };
+  assert.equal(withCard(big, 1000, avCard).gbpReturnDisplay, '36,000 Avios');
+});
+
+test('points card: points and £ per point; other programmes never add up', () => {
+  const r = withCard(nx, 100, mrCard); // 100 points × £0.005
+  assert.equal(r.cardUnits, 100);
+  assert.equal(r.cardGbp, 0.5);
+  assert.equal(r.gbpReturn, 10.5);
+  assert.equal(r.gbpReturnDisplay, '£10.00 + 100 points');
+  assert.equal(cardInclLine(r), 'incl. 100 points from your Amex Gold (≈ £0.50)');
+  const nectar = { ...nx, gbpReturnDisplay: '600 Nectar pts' };
+  assert.equal(withCard(nectar, 100, mrCard).gbpReturnDisplay, '600 Nectar pts + 100 points');
+});
+
+test('Avios and points round down; under one earns nothing', () => {
+  assert.equal(cardUnits(99.99, avCard), 99);
+  assert.equal(cardUnits(0.5, avCard), 0);
+  const r = withCard(nx, 0.5, avCard);
+  assert.equal(r.cardGbp, 0);
+  assert.equal(r.gbpReturnDisplay, '£10.00');
+  assert.equal(cardInclLine(r), null);
+  assert.equal(addUnitsToDisplay('£3.00–£10.00', 85, 'Avios'), '£3.00–£10.00 + 85 Avios');
+  assert.equal(addUnitsToDisplay('600 MR points', 85, 'Avios'), '600 MR points + 85 Avios');
+});
+
+test('a cashback card stays in £', () => {
+  const r = withCard(nx, 100, card1);
+  assert.equal(r.cardUnits, 0);
+  assert.equal(r.cardUnitLabel, null);
+  assert.equal(r.gbpReturnDisplay, '£11.00');
 });

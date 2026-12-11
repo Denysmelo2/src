@@ -53,6 +53,13 @@ test("the user's card is a part of the sum", () => {
   assert.equal(routeLine(withCard, 100), 'NX Rewards: 10% of £100 = £10.00 + £1.00 from your Chase UK Debit = £11.00');
 });
 
+test('an Avios or points card is in Avios or points, its £ in brackets (11/12/2026 d)', () => {
+  const av = { ...nx, gbpReturn: 10.78, baseGbpReturn: 10, cardGbp: 0.78, cardUnits: 85, cardUnitLabel: 'Avios', cardName: 'Barclaycard Avios' };
+  assert.equal(routeLine(av, 100), 'NX Rewards: 10% of £100 = £10.00 + 85 Avios from your Barclaycard Avios (≈ £0.78 on flights) = £10.78');
+  const mr = { ...nx, gbpReturn: 10.5, baseGbpReturn: 10, cardGbp: 0.5, cardUnits: 100, cardUnitLabel: 'points', cardName: 'Amex Gold' };
+  assert.equal(routeLine(mr, 100), 'NX Rewards: 10% of £100 = £10.00 + 100 points from your Amex Gold (≈ £0.50) = £10.50');
+});
+
 test('a tie says so; one route has no comparison', () => {
   const nx2 = { ...nx, id: 'nx2', title: 'Quidco' };
   const e = explainBest([nx, nx2], 100);

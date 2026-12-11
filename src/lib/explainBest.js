@@ -16,6 +16,8 @@
 //
 // Pure, no imports from '@/': tests/explainBest.test.js runs it under Node.
 
+import { cardEarnText } from './cardEarn.js';
+
 const TIE_GBP = 0.005;
 const n = (v) => {
   const x = Number(v);
@@ -67,7 +69,10 @@ export function routeParts(item, amount) {
       for (const l of layers) parts.push(...layerParts(l, amount, null));
     }
   }
-  if (n(item?.cardGbp) > 0) parts.push(`${gbp(item.cardGbp)} from your ${item.cardName || 'card'}`);
+  // Avios or points as the card gives them, their £ in brackets (handover
+  // 11/12/2026 d): "85 Avios from your Barclaycard Avios (≈ £0.78 on flights)".
+  const card = cardEarnText(item, { avios: 'on flights' });
+  if (card) parts.push(card);
   return parts;
 }
 

@@ -15,6 +15,19 @@
 //   * no saved card with a rate: nothing changes, the old line stays out
 //     of the total.
 //
+// A card that earns Avios or points shows them as Avios or points, not £
+// (handover docs/HANDOVER_CLAUDE_CODE_2026-12-11d-avios-do-cartao-e-bloco-estudante.md):
+//   * the big number adds the card's Avios in the Avios route format,
+//     "£23.50 + 85 Avios"; a route that already earns Avios adds them up,
+//     "£15.00 + 425 Avios";
+//   * the line below: "incl. 85 Avios from your Barclaycard Avios (≈ £0.78
+//     when used on flights)"; points: "incl. 120 points from your Amex Gold
+//     (≈ £0.60)";
+//   * Avios and points are whole numbers, rounded down; their £ value
+//     (Avios × £0.0092, points × card_point_value_gbp) stays in gbpReturn,
+//     so the ranking is still by £;
+//   * a cashback card ('pct') stays in £.
+//
 // Pure functions, no imports from '@/': tests/cardEarn.test.js runs them
 // under plain Node.
 
@@ -109,9 +122,31 @@ export function cardSpend(item, amount) {
   return round2(a * (1 - Math.min(gift, 100) / 100));
 }
 
-/** What the card earns on a spend of `spend`, in £. */
+const isUnitCard = (card) => card?.unit === 'avios' || card?.unit === 'points';
+
+/** "Avios" or "points" for a card that earns them, else null. */
+export function cardUnitLabel(card) {
+  if (card?.unit === 'avios') return 'Avios';
+  if (card?.unit === 'points') return 'points';
+  return null;
+}
+
+/** Whole Avios or points the card earns on `spend` (rounded down); 0 for a
+ *  cashback card. */
+export function cardUnits(spend, card) {
+  if (!isUnitCard(card) || !(num(spend) > 0) || !(num(card.rate) > 0)) return 0;
+  // The epsilon keeps 85.0000001 → 85 and 84.99999999 → 85 (float noise).
+  return Math.max(0, Math.floor(num(spend) * card.rate + 1e-9));
+}
+
+/** What the card earns on a spend of `spend`, in £. Avios and points are
+ *  valued as the whole number the card gives. */
 export function cardGain(spend, card) {
   if (!card || !(num(spend) > 0)) return 0;
+  if (isUnitCard(card)) {
+    const unitValue = num(card.rate) > 0 ? card.perPound / card.rate : 0;
+    return round2(cardUnits(spend, card) * unitValue);
+  }
   return round2(num(spend) * card.perPound);
 }
 
@@ -125,26 +160,63 @@ export function addToDisplay(display, extra) {
   return s ? `${s} + £${e.toFixed(2)}` : `£${e.toFixed(2)}`;
 }
 
+const fmtInt = (v) => Math.round(num(v)).toLocaleString('en-GB');
+
+/** Add `units` Avios or points to a display: "£23.50" → "£23.50 + 85 Avios";
+ *  a display that already has Avios adds them up ("£15.00 + 340 Avios" →
+ *  "£15.00 + 425 Avios"); points of another programme are never added up. */
+export function addUnitsToDisplay(display, units, label) {
+  const u = Math.floor(num(units));
+  if (u <= 0 || !label) return display;
+  const s = String(display || '');
+  if (label === 'Avios') {
+    const re = /(\d[\d,]*)\s+Avios\b/;
+    const m = s.match(re);
+    if (m) return s.replace(re, `${fmtInt(num(m[1].replace(/,/g, '')) + u)} Avios`);
+  }
+  return s ? `${s} + ${fmtInt(u)} ${label}` : `${fmtInt(u)} ${label}`;
+}
+
 /**
  * A /compare route item with the user's card in its total:
  * { ...item, gbpReturn: base + card, gbpReturnDisplay, baseGbpReturn,
- *   cardGbp, cardName }. Without a card, the item unchanged.
+ *   cardGbp, cardName, cardUnits, cardUnitLabel }. gbpReturn always holds
+ * the card's £ value (the ranking); the display shows Avios or points for
+ * a card that earns them. Without a card, the item unchanged.
  */
 export function withCard(item, amount, card) {
   if (!item || !card) return item;
-  const gbp = cardGain(cardSpend(item, amount), card);
-  if (gbp <= 0) return { ...item, baseGbpReturn: num(item.gbpReturn), cardGbp: 0, cardName: card.name };
+  const spend = cardSpend(item, amount);
+  const gbp = cardGain(spend, card);
+  const label = cardUnitLabel(card);
+  const units = label ? cardUnits(spend, card) : 0;
+  const base = { ...item, baseGbpReturn: num(item.gbpReturn), cardName: card.name, cardUnits: units, cardUnitLabel: label };
+  if (gbp <= 0) return { ...base, cardGbp: 0 };
   return {
-    ...item,
-    baseGbpReturn: num(item.gbpReturn),
+    ...base,
     gbpReturn: round2(num(item.gbpReturn) + gbp),
-    gbpReturnDisplay: addToDisplay(item.gbpReturnDisplay, gbp),
+    gbpReturnDisplay: label
+      ? addUnitsToDisplay(item.gbpReturnDisplay, units, label)
+      : addToDisplay(item.gbpReturnDisplay, gbp),
     cardGbp: gbp,
-    cardName: card.name,
   };
 }
 
-/** "incl. £1.00 from your Amex Gold", or null. */
+/** "85 Avios from your Barclaycard Avios", "£1.00 from your Amex", or null.
+ *  `gbpNote`: how the £ value of Avios or points is written after it. */
+export function cardEarnText(item, { avios = 'when used on flights' } = {}) {
+  if (!(item?.cardGbp > 0)) return null;
+  const name = item.cardName || 'card';
+  if (item.cardUnitLabel && item.cardUnits > 0) {
+    const note = item.cardUnitLabel === 'Avios' && avios ? ` ${avios}` : '';
+    return `${fmtInt(item.cardUnits)} ${item.cardUnitLabel} from your ${name} (≈ £${item.cardGbp.toFixed(2)}${note})`;
+  }
+  return `£${item.cardGbp.toFixed(2)} from your ${name}`;
+}
+
+/** "incl. £1.00 from your Chase UK Debit", "incl. 85 Avios from your
+ *  Barclaycard Avios (≈ £0.78 when used on flights)", or null. */
 export function cardInclLine(item) {
-  return item?.cardGbp > 0 ? `incl. £${item.cardGbp.toFixed(2)} from your ${item.cardName}` : null;
+  const t = cardEarnText(item);
+  return t ? `incl. ${t}` : null;
 }
