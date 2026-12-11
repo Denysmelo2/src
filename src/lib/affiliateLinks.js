@@ -50,7 +50,9 @@ export const GIFT_CARD_AFFILIATE_LINKS = {
 
 // ─── Loyalty / miles programs ──────────────────────────────────────
 export const MILES_AFFILIATE_LINKS = {
-  avios: 'https://avios.mention-me.com/m/ol/yv2wt-denys-ferreira-goncalves-de-melo',
+  // New link, 11/12/2026 (handover 11/12 e). No `platform` row for Avios,
+  // so this one is the link the site uses.
+  avios: 'https://avios.mention-me.com/me/referee/registerko/216557336/882528930/em/618c93a2e26644f98c35cae7f629a05a04c6e29d/ol/cw?epr=1',
   virgin_points: 'https://virginred.mention-me.com/m/ol/tj5jm-denys-ferreira-goncalves-de-melo',
   virgin_red: 'https://virginred.mention-me.com/m/ol/tj5jm-denys-ferreira-goncalves-de-melo',
   flying_blue: 'https://afklm.tcux.net/Qjo3bM',
@@ -63,8 +65,10 @@ export const MILES_AFFILIATE_LINKS = {
 // ─── Cards / banks / fintech ───────────────────────────────────────
 export const CARD_AFFILIATE_LINKS = {
   curve: 'https://www.curve.com/join#NVOGMMLD',
-  revolut: 'https://revolut.com/referral/?referral-code=denysfxts!NOV1-25-AR-H2-MDL-CTRL&geo-redirect',
-  monzo: 'https://join.monzo.com/c/s2rr0z7',
+  // New links, 11/12/2026 (handover 11/12 e); the database rows
+  // (platform.affiliate_url) have the same ones and win.
+  revolut: 'https://revolut.com/referral/?referral-code=denysfxts!DEC1-26-AR-SAV-H3&geo-redirect',
+  monzo: 'https://join.monzo.com/c/8tndnvxb',
   trading_212: 'https://www.trading212.com/invite/19BZz1hIEi',
   trading212: 'https://www.trading212.com/invite/19BZz1hIEi',
   amex: '', // Amex referrals are per-card and rotate; left empty.
@@ -200,6 +204,38 @@ export function getReferral(platform) {
     reward: db?.reward || null,
     note: db?.note || null,
   };
+}
+
+// ─── "No account yet? Join here first" (handover 11/12/2026 e) ────────
+// A points programme whose "Open" button goes to its shopping portal (the
+// Avios eStore page of the shop, which is what credits the Avios) and not
+// to the owner's referral link. The route keeps that button and adds a
+// line under it for someone who has no account yet. Keys: the programme
+// names as point offers spell them (point_offers.airline), normalised.
+const JOIN_FIRST = {
+  avios: { key: 'avios', name: 'Avios' },
+  british_airways_avios: { key: 'avios', name: 'Avios' },
+  ba_avios: { key: 'avios', name: 'Avios' },
+};
+
+/**
+ * { url, text } for the "No Avios account yet? Join here first" line, or
+ * null: only for the programmes above, only with a referral link, and only
+ * when the route's own button does not already open that link.
+ */
+export function joinFirst(platform, openUrl) {
+  const j = JOIN_FIRST[norm(typeof platform === 'string' ? platform : platform?.name || platform?.code)];
+  if (!j) return null;
+  const url = getReferral(j.key).url;
+  if (!url || url === openUrl) return null;
+  return { url, text: `No ${j.name} account yet? Join here first` };
+}
+
+/** getReferral(platform) plus the join-first line when there is one. */
+export function referralFor(platform, openUrl) {
+  const r = getReferral(platform);
+  const join = joinFirst(platform, openUrl);
+  return join ? { ...r, join } : r;
 }
 
 /** "Use code DENYD11D when you sign up — you get £25 after your first

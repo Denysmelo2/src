@@ -75,7 +75,7 @@ import { rankRoutes, splitCurated, mergeCopies } from '@/lib/rankRoutes';
 import { withCard, cardInclLine } from '@/lib/cardEarn';
 import { explainBest } from '@/lib/explainBest';
 import { termsLines, exclusionLine } from '@/lib/cashbackTerms';
-import { getReferral } from '@/lib/affiliateLinks';
+import { referralFor } from '@/lib/affiliateLinks';
 import { ReferralCode } from '@/components/ReferralCode';
 import { usePlatformReferrals } from '@/hooks/usePlatformReferrals';
 import { DataAge } from '@/components/DataAge';
@@ -924,7 +924,7 @@ function AutoRouteDetail({ strategy, storeSlug, storeName, amount, now }) {
                 )}
                 {/* The platform's referral code (handover "testes reais",
                     24/11/2026, task 2). */}
-                <ReferralCode referral={getReferral(layer.platform)} className="mt-2" />
+                <ReferralCode referral={referralFor(layer.platform, layer.affiliateLink)} className="mt-2" />
               </div>
             </li>
           ))}

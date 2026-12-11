@@ -11,7 +11,7 @@
  * common case and mirrors the original mock data shape.
  */
 
-import { getAffiliateLink, getReferral, resolveOpenUrl } from '@/lib/affiliateLinks';
+import { getAffiliateLink, referralFor, resolveOpenUrl } from '@/lib/affiliateLinks';
 import { platformLabel as label } from '@/lib/platformNames';
 import { bonusSubtitle, matchesContext as matchesBonusContext, pickBonuses } from '@/lib/bonusOffers';
 import { pumpUpInfo, pumpUpLine } from '@/lib/pumpUp';
@@ -668,9 +668,11 @@ export function buildStrategySteps(strategy, store) {
     });
   // The platform's referral code under its "Open" button, when there is
   // one (handover "testes reais", 24/11/2026, task 2).
+  // Avios: no code, but a "No Avios account yet? Join here first" line
+  // with the referral link, under the eStore button (handover 11/12/2026 e).
   const refFor = (layer) => {
-    const r = getReferral(layer?.platform);
-    return r.code ? r : undefined;
+    const r = referralFor(layer?.platform, urlFor(layer));
+    return r.code || r.join ? r : undefined;
   };
 
   if (strategy.type === 'cashback') {
