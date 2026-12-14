@@ -58,6 +58,10 @@ const WATCHED: Record<string, { label: string; run: string }> = {
   // Quidco in the same run. Deploy this once its first run has written.
   'quidco-giftcards': { label: 'Quidco Gift Cards', run: '03:00 run through the Mac (member-scrape)' },
   jamdoughnut: { label: 'JamDoughnut', run: '04:30 run through the Mac (scrape-daily)' },
+  // Picodi is back since 14/12/2026 (handover "Picodi de volta"), read in
+  // rotation: 40 stores a day, so its newest reading is always today and
+  // this only fires if Picodi stops altogether.
+  picodi: { label: 'Picodi', run: '04:30 run through the Mac (scrape-daily)' },
   // Cheddar is off since 21/11/2026: cheddar.me shows only marketing
   // "up to" rates (handover "taxas erradas", task 2; snapgain-scraper#62).
   // EverUp is off since 14/12/2026: its pages sit behind an AWS WAF
