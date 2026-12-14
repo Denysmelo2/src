@@ -58,9 +58,16 @@ const WATCHED: Record<string, { label: string; run: string }> = {
   // Quidco in the same run. Deploy this once its first run has written.
   'quidco-giftcards': { label: 'Quidco Gift Cards', run: '03:00 run through the Mac (member-scrape)' },
   jamdoughnut: { label: 'JamDoughnut', run: '04:30 run through the Mac (scrape-daily)' },
+  // Picodi is back since 14/12/2026 (handover "Picodi de volta"), read in
+  // rotation: 40 stores a day, so its newest reading is always today and
+  // this only fires if Picodi stops altogether.
+  picodi: { label: 'Picodi', run: '04:30 run through the Mac (scrape-daily)' },
   // Cheddar is off since 21/11/2026: cheddar.me shows only marketing
   // "up to" rates (handover "taxas erradas", task 2; snapgain-scraper#62).
-  everup: { label: 'EverUp', run: '04:30 run through the Mac (scrape-daily)' },
+  // EverUp is off since 14/12/2026: its pages sit behind an AWS WAF
+  // challenge from 12/12 (HTTP 202, x-amzn-waf-action: challenge), so the
+  // robot stops before writing. Owner's decision: off for now, he will ask
+  // EverUp for the data (src 0060; handover 14/12/2026).
   // Student discounts (handover 17/11/2026; table student_offers, 0045).
   studentbeans: { label: 'Student Beans', run: '04:30 run through the Mac (scrape-daily)' },
   unidays: { label: 'UNiDAYS', run: '04:30 run through the Mac (scrape-daily)' },
