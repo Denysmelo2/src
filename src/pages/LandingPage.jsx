@@ -41,6 +41,7 @@ import { Helmet } from 'react-helmet';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { FaqSection } from '@/components/sections/FaqSection';
+import { PublicBestRoute } from '@/components/PublicBestRoute';
 import { MONTHLY, YEARLY } from '@/config/pricing';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -943,6 +944,8 @@ function LandingPage() {
       </Helmet>
 
       <Hero onPrimary={goPricing} onSecondary={goHowItWorks} />
+      {/* One store's best route with no account (handover 17/12/2026, part B). */}
+      <PublicBestRoute />
       <SocialProofBar />
       <OriginStory onPrimary={goPricing} />
       <PainSection />
