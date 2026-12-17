@@ -1,39 +1,46 @@
-import { useMemo } from 'react';
-import { useStoreOffers, useMilesPrograms, useCuratedStrategies } from '@/hooks/useCatalog';
-import { usePlatformReferrals } from '@/hooks/usePlatformReferrals';
-import { bestRouteForStore } from '@/lib/bestRoute';
+import { useEffect, useState } from 'react';
+import { supabase } from '@/lib/customSupabaseClient';
 
 /**
  * The best route of one store for a visitor with no account (landing
- * page, handover 17/12/2026 part B). Same engine and data as /compare
- * (lib/bestRoute.js), with what a new trial user gets: stacks included,
- * no saved card, no wallet filter, and no student routes (student offers
- * never show links or codes outside the app). -> { best, routes, loading }.
+ * page, handover 17/12/2026 part B), from the public-best-route Edge
+ * Function: since 0062 the browser can't read the offer tables without a
+ * login. The function runs the /compare engine (lib/publicBestRoute.js)
+ * and sends back only this store's best route.
+ * -> { route: { title, steps, display, pct, openUrl, openLabel } | null,
+ *      others: 0..3, loading, failed }.
  */
-export function usePublicBestRoute(store, amount) {
+export function usePublicBestRoute(store) {
   const storeId = store?.id || null;
-  const offers = useStoreOffers(storeId);
-  const { programs: milesPrograms } = useMilesPrograms();
-  const { strategies: curatedStrategies, loading: curatedLoading } = useCuratedStrategies(storeId, store?.category || null);
-  // Referral links feed the route's "Open" button, as on /compare.
-  const refVersion = usePlatformReferrals();
+  const [state, setState] = useState({ route: null, others: 0, loading: Boolean(storeId), failed: false });
 
-  const loading = Boolean(storeId) && (offers.loading || curatedLoading);
-  const result = useMemo(() => {
-    if (!storeId || loading) return { best: null, routes: [] };
-    return bestRouteForStore({
-      store,
-      amount,
-      offers,
-      milesPrograms,
-      curatedStrategies,
-      userWallet: null,
-      includeStacks: true,
-      isStudent: false,
-      bestCard: null,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storeId, loading, amount, offers, milesPrograms, curatedStrategies, refVersion]);
+  useEffect(() => {
+    if (!storeId) {
+      setState({ route: null, others: 0, loading: false, failed: false });
+      return undefined;
+    }
+    let alive = true;
+    setState({ route: null, others: 0, loading: true, failed: false });
+    supabase.functions
+      .invoke('public-best-route', { body: { store_id: storeId } })
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error || !data) {
+          console.warn('[usePublicBestRoute]', error?.message || 'no data');
+          setState({ route: null, others: 0, loading: false, failed: true });
+          return;
+        }
+        setState({ route: data.route || null, others: Number(data.others) || 0, loading: false, failed: false });
+      })
+      .catch((err) => {
+        if (!alive) return;
+        console.warn('[usePublicBestRoute]', err?.message || err);
+        setState({ route: null, others: 0, loading: false, failed: true });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [storeId]);
 
-  return { ...result, loading };
+  return state;
 }

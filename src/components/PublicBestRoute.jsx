@@ -1,7 +1,7 @@
 // Landing page: "See the best way to buy at any store", with no account
 // (handover 17/12/2026, part B). The visitor picks one store and sees its
-// best route for a £50 example, from the same engine as /compare
-// (lib/bestRoute.js via hooks/usePublicBestRoute). The other routes stay
+// best route for a £50 example, from the same engine as /compare, run on
+// the server (Edge Function public-best-route, lib/publicBestRoute.js). The other routes stay
 // blurred behind the signup button, and after 3 stores the signup invite
 // replaces the search (lib/publicRoute.js; a nudge, not a lock).
 
@@ -16,7 +16,6 @@ import { trackEvent } from '@/lib/observability';
 import {
   PUBLIC_EXAMPLE_GBP,
   PUBLIC_STORE_LIMIT,
-  publicRouteView,
   readViewedStores,
   canViewStore,
   recordViewedStore,
@@ -33,11 +32,9 @@ function safeStorage() {
 }
 
 function RouteResult({ store, onSignup }) {
-  const { best, routes, loading } = usePublicBestRoute(store, PUBLIC_EXAMPLE_GBP);
-  const view = useMemo(() => publicRouteView(best, PUBLIC_EXAMPLE_GBP), [best]);
-  // Placeholders for the other routes: their real numbers are not put on
-  // the page at all, only how many there are (up to 3).
-  const others = Math.min(3, Math.max(0, routes.filter((r) => r.gbpReturn > 0).length - 1));
+  // Worked out on the server (Edge Function public-best-route): only this
+  // route and how many others there are (up to 3) reach the page.
+  const { route: view, others, loading, failed } = usePublicBestRoute(store);
 
   useEffect(() => {
     if (!loading) trackEvent('public_route_view', { store: store.slug, has_route: Boolean(view) });
@@ -50,7 +47,11 @@ function RouteResult({ store, onSignup }) {
     return (
       <div className="py-6 space-y-3">
         <p className="text-base">
-          We don't have a checked cashback or rewards rate for <strong>{store.name}</strong> today.
+          {failed ? (
+            <>We couldn't work out the route for <strong>{store.name}</strong> just now. Please try again in a moment.</>
+          ) : (
+            <>We don't have a checked cashback or rewards rate for <strong>{store.name}</strong> today.</>
+          )}
         </p>
         <Button variant="outline" className="h-auto whitespace-normal py-2" onClick={() => onSignup('no_route')}>
           {SIGNUP_TEXT}

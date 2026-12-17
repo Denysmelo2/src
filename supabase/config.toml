@@ -332,3 +332,8 @@ s3_region = "env(S3_REGION)"
 s3_access_key = "env(S3_ACCESS_KEY)"
 # Configures AWS_SECRET_ACCESS_KEY for S3 bucket
 s3_secret_key = "env(S3_SECRET_KEY)"
+
+# Landing page "best route of one store" with no login (handover 17/12/2026
+# part B). Called with the publishable key, which is not a JWT.
+[functions.public-best-route]
+verify_jwt = false
