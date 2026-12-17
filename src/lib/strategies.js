@@ -269,6 +269,10 @@ export function computeStrategies({
       affiliateLink: o.affiliate_link || getAffiliateLink(o.airline),
       lastVerifiedAt: o.last_verified_at,
       offerId: o.id,
+      // ASOS on Avios: "Up to 18 Avios per £1" (point_offers.conditions).
+      // The earn rate is the ceiling, so the route says "Up to".
+      conditions: o.conditions || null,
+      isUpTo: o.conditions === 'Up to',
     };
   };
 
@@ -327,7 +331,7 @@ export function computeStrategies({
       id: `points-${o.id}`,
       type: 'points',
       title: display,
-      subtitle: `${layer.earnRate} ${layer.earnRate === 1 ? 'point' : 'points'} per £1`,
+      subtitle: `${layer.isUpTo ? 'Up to ' : ''}${layer.earnRate} ${layer.earnRate === 1 ? 'point' : 'points'} per £1`,
       // gbpReturn drives the internal ranking, but we DON'T show the £
       // equivalent in the UI — points are worth more than the minimum
       // conversion rate suggests on premium redemptions, and pricing
@@ -341,6 +345,8 @@ export function computeStrategies({
       points: layer.points,
       pointUnit: layer.pointUnit,
       boosterAvailable: layer.boosterAvailable,
+      isUpTo: layer.isUpTo,
+      conditions: layer.conditions,
       layers: [layer],
       raw: o,
     });

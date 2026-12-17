@@ -37,6 +37,7 @@ import {
   Search,
   ShieldAlert,
   RefreshCw,
+  Check,
   CheckCheck,
   EyeOff,
   Loader2,
@@ -55,6 +56,7 @@ import { supabase } from '@/lib/customSupabaseClient';
 import { useSubscription } from '@/hooks/useSubscription';
 import { DataAge } from '@/components/DataAge';
 import { cn } from '@/lib/utils';
+import { reconfirmMessage } from '@/lib/adminRates';
 
 // Must match the SOURCES allowlist in the Edge Function. Kept in both
 // places on purpose: the function is the one that enforces it, and it
@@ -171,11 +173,7 @@ function AdminRatesPage() {
 
   const reconfirm = async () => {
     const n = rows.filter((r) => r.is_active).length;
-    const ok = window.confirm(
-      `Re-date all ${n} active ${source.label} offers to right now, without changing any ` +
-        `number.\n\nOnly do this if you have JUST looked at ${source.label} and the rates ` +
-        `are genuinely unchanged. It tells every user these figures were checked today.`
-    );
+    const ok = window.confirm(reconfirmMessage(n, source.label));
     if (!ok) return;
     setBusy(true);
     try {
@@ -187,6 +185,24 @@ function AdminRatesPage() {
       await load();
     } catch (err) {
       toast({ title: 'Reconfirm failed', description: err.message, variant: 'destructive' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // "Same today" on one row: the operator looked at this one store on the
+  // source and its rate has not moved. Only the date changes.
+  const touch = async (row) => {
+    setBusy(true);
+    try {
+      await call({ action: 'touch', source: sourceKey, ids: [row.id] });
+      toast({
+        title: `${row.stores?.name || 'Offer'} marked as checked today`,
+        description: 'Rate unchanged; verification date set to now.',
+      });
+      await load();
+    } catch (err) {
+      toast({ title: 'Could not mark it', description: err.message, variant: 'destructive' });
     } finally {
       setBusy(false);
     }
@@ -388,6 +404,17 @@ function AdminRatesPage() {
                       <span className="text-xs text-muted-foreground w-16">
                         {source.unit}
                       </span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => touch(row)}
+                        disabled={busy || !row.is_active || changed}
+                        title="I checked this store on the source and the rate is the same"
+                        className="h-9 px-2 text-xs"
+                      >
+                        <Check className="w-3.5 h-3.5 mr-1" />
+                        Same today
+                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"

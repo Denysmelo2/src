@@ -20,8 +20,9 @@ const KIND_SUFFIX = { gift_card: ' gift card' };
 
 /**
  * What the landing page shows for a route item (lib/bestRoute.js):
- * { title, steps: ["Rakuten", "JamDoughnut gift card"], display: "£3.00",
- *   pct: 6, openUrl, openLabel } or null.
+ * { title, steps: ["Rakuten", "JamDoughnut gift card"], display: "£3.00"
+ *   (or "Up to 900 Avios" when a layer's rate is only a ceiling),
+ *   pct: 6, conditions: 'Up to' or null, openUrl, openLabel } or null.
  * Automatic routes list their platforms in order and open the first one
  * through its affiliate link, as /compare does. A curated route shows its
  * title only: its step-by-step guide is for signed-in users.
@@ -29,12 +30,19 @@ const KIND_SUFFIX = { gift_card: ' gift card' };
 export function publicRouteView(item, amount = PUBLIC_EXAMPLE_GBP) {
   const saving = savingSummary(item, amount);
   if (!saving || !(saving.gbp > 0)) return null;
-  const view = { title: saving.title, steps: [], display: saving.display, pct: saving.pct, openUrl: null, openLabel: null };
+  const view = { title: saving.title, steps: [], display: saving.display, pct: saving.pct, conditions: null, openUrl: null, openLabel: null };
   if (item.source !== 'auto' || !item.strategy) {
     view.steps = saving.title ? [saving.title] : [];
     return view;
   }
   const layers = item.strategy.layers || [];
+  // A layer whose rate is only a ceiling ("Up to 18 Avios per £1", "Up to
+  // 8% cashback") makes the whole figure a ceiling. A range ("£1.50–£5.00")
+  // already says so.
+  if (layers.some((l) => l?.isUpTo && l.ratePctMax == null)) {
+    view.conditions = 'Up to';
+    if (!/^up to /i.test(view.display)) view.display = `Up to ${view.display}`;
+  }
   view.steps = layers.map((l) => `${platformLabel(l.platform)}${KIND_SUFFIX[l.kind] || ''}`).filter(Boolean);
   const first = layers[0];
   const url =

@@ -9,6 +9,12 @@
 // ops.data_freshness on /admin. One email a day while anything is stale;
 // nothing is sent when every watched source is fresh.
 //
+// Also (handover 17/12/2026c): when a source's weekly block test in
+// public.source_probes (migration 0063) says 'open', one email says so
+// ("A EverUp voltou a abrir para o robô"), and notified_at is stamped so
+// the same result is not sent twice. The robot stays off until the
+// owner says yes.
+//
 // Triggered by pg_cron once a day at 12:00 UK (job `source-stale-alert`),
 // after the 03:00 and 04:30 runs through the Mac. Can also
 // be called by hand with ?dry_run=1 to see the result without sending.
@@ -116,6 +122,73 @@ export function findStale(rows: FreshnessRow[], now = Date.now()): Stale[] {
   return stale.sort((a, b) => (b.hours ?? Infinity) - (a.hours ?? Infinity));
 }
 
+// Sources with a weekly block test (snapgain-scraper, EVERUP_PROBE=1).
+const PROBED: Record<string, { label: string }> = {
+  everup: { label: 'EverUp' },
+};
+
+type ProbeRow = {
+  source: string;
+  status: string;
+  http_status: number | null;
+  detail: string | null;
+  checked_at: string;
+  notified_at: string | null;
+};
+
+// Probes that say 'open' and have not been emailed since that result.
+export function probesToNotify(rows: ProbeRow[]): ProbeRow[] {
+  return rows.filter(
+    (r) =>
+      PROBED[r.source] &&
+      r.status === 'open' &&
+      (!r.notified_at || new Date(r.notified_at).getTime() < new Date(r.checked_at).getTime())
+  );
+}
+
+function renderProbeEmail(open: ProbeRow[]): { subject: string; html: string; text: string } {
+  const one = open.length === 1 ? PROBED[open[0].source].label : null;
+  const subject = one
+    ? `SnapGain: A ${one} voltou a abrir para o robô`
+    : `SnapGain: ${open.map((r) => PROBED[r.source].label).join(', ')} voltaram a abrir para o robô`;
+  const lines = open.map(
+    (r) => `- ${PROBED[r.source].label}: teste de ${new Date(r.checked_at).toUTCString()}, ${r.detail ?? 'página com a taxa'}.`
+  );
+  const text = `O teste semanal pediu UMA página e ela respondeu com a taxa, sem bloqueio:\n\n${lines.join('\n')}\n\nO robô continua fora da lista diária. Ele só volta com o seu sim.\n\nVocê recebe este e-mail uma vez por resultado "open".`;
+  const items = open
+    .map(
+      (r) => `<tr><td style="padding:10px 16px;border-bottom:1px solid #eee;font-size:14px;color:#333;line-height:20px;">
+        <strong>${PROBED[r.source].label}</strong>: ${r.detail ?? 'página com a taxa'}<br>
+        <span style="color:#777;">Teste de ${new Date(r.checked_at).toUTCString()}.</span>
+      </td></tr>`
+    )
+    .join('');
+  const html = `<!doctype html>
+<html><body style="margin:0;padding:24px;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;">
+    <tr><td style="padding:20px 16px 8px;">
+      <h1 style="margin:0;font-size:18px;color:#1a1a1a;">${one ? `A ${one} voltou a abrir para o robô` : 'Fontes voltaram a abrir para o robô'}</h1>
+      <p style="margin:8px 0 0;color:#555;font-size:14px;">O teste semanal pediu uma página e ela respondeu com a taxa, sem bloqueio.</p>
+    </td></tr>
+    ${items}
+    <tr><td style="padding:16px;color:#777;font-size:13px;line-height:19px;">
+      O robô continua fora da lista diária. Ele só volta com o seu sim.
+    </td></tr>
+  </table>
+</body></html>`;
+  return { subject, html, text };
+}
+
+async function sendEmail(to: string[], mail: { subject: string; html: string; text: string }) {
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: EMAIL_FROM, to, ...mail }),
+  });
+  const body = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, body };
+}
+
 function age(hours: number | null): string {
   if (hours === null) return 'no active offers';
   if (hours < 72) return `${hours} hours`;
@@ -165,30 +238,59 @@ Deno.serve(async (req) => {
   }
   const stale = findStale((data ?? []) as FreshnessRow[]);
   const recipients = ALERT_EMAIL.split(',').map((s) => s.trim()).filter(Boolean);
-  const summary: Record<string, unknown> = { dry_run: dryRun, stale, recipients: recipients.length };
 
-  if (!stale.length || dryRun) {
-    return new Response(JSON.stringify({ ok: true, sent: false, ...summary }), {
-      headers: { 'Content-Type': 'application/json' },
-    });
+  // The weekly block tests. A missing table (0063 not applied) or a read
+  // error must not stop the stale alert, so it is only logged.
+  let toNotify: ProbeRow[] = [];
+  const { data: probes, error: probeErr } = await supabase
+    .from('source_probes')
+    .select('source, status, http_status, detail, checked_at, notified_at');
+  if (probeErr) console.error('[source-alert] source_probes read failed', probeErr.message);
+  else toNotify = probesToNotify((probes ?? []) as ProbeRow[]);
+
+  const summary: Record<string, unknown> = {
+    dry_run: dryRun,
+    stale,
+    probes_open: toNotify.map((r) => r.source),
+    recipients: recipients.length,
+  };
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  if ((!stale.length && !toNotify.length) || dryRun) {
+    return json({ ok: true, sent: false, ...summary });
   }
   if (!RESEND_API_KEY || !recipients.length) {
-    console.error('[source-alert] RESEND_API_KEY or ALERT_EMAIL not set; stale:', stale.map((s) => s.label));
-    return new Response(JSON.stringify({ error: 'RESEND_API_KEY or ALERT_EMAIL not set', ...summary }), { status: 500 });
+    console.error('[source-alert] RESEND_API_KEY or ALERT_EMAIL not set; stale:', stale.map((s) => s.label), 'open:', summary.probes_open);
+    return json({ error: 'RESEND_API_KEY or ALERT_EMAIL not set', ...summary }, 500);
   }
 
-  const { subject, html, text } = renderEmail(stale);
-  const res = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: EMAIL_FROM, to: recipients, subject, html, text }),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    console.error('[source-alert] Resend', res.status, body);
-    return new Response(JSON.stringify({ error: `Resend ${res.status}`, ...summary }), { status: 502 });
+  const sent: Record<string, unknown> = {};
+  let failed = false;
+
+  if (stale.length) {
+    const r = await sendEmail(recipients, renderEmail(stale));
+    if (!r.ok) {
+      console.error('[source-alert] Resend (stale)', r.status, r.body);
+      failed = true;
+    } else sent.stale_resend_id = r.body.id;
   }
-  return new Response(JSON.stringify({ ok: true, sent: true, resend_id: body.id, ...summary }), {
-    headers: { 'Content-Type': 'application/json' },
-  });
+
+  if (toNotify.length) {
+    const r = await sendEmail(recipients, renderProbeEmail(toNotify));
+    if (!r.ok) {
+      console.error('[source-alert] Resend (probe)', r.status, r.body);
+      failed = true;
+    } else {
+      sent.probe_resend_id = r.body.id;
+      const { error: stampErr } = await supabase
+        .from('source_probes')
+        .update({ notified_at: new Date().toISOString() })
+        .in('source', toNotify.map((p) => p.source));
+      if (stampErr) console.error('[source-alert] could not stamp notified_at', stampErr.message);
+    }
+  }
+
+  if (failed) return json({ error: 'Resend failed', ...sent, ...summary }, 502);
+  return json({ ok: true, sent: true, ...sent, ...summary });
 });
