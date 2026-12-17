@@ -6,7 +6,7 @@ De: Cowork. Para: Claude Code. O dono faz o merge.
 
 Três mudanças da nova lista de melhorias:
 
-- **A.** Mandar o e-mail de alertas **todos os dias para todos os usuários**.
+- **A.** Mandar o e-mail de alertas **todos os dias para todos os usuários**, de qualquer tipo de login, com boosts, lojas que mais pagam, estratégia e dicas para começar.
 - **B.** Mostrar a melhor rota de **uma loja sem precisar de login**.
 - **C.** **Cadastro em 3 passos** que termina na primeira economia em £.
 
@@ -14,12 +14,30 @@ Três mudanças da nova lista de melhorias:
 
 ## A. E-mail diário para todos
 
-### Decisão do dono
+### Decisões do dono
 
-Perguntei sobre o PECR: as contas antigas nunca tiveram a opção de recusar no cadastro. A resposta foi **ligar para todos, inclusive as contas que já existem**, porque "a maioria são e-mails de testes". Continuam valendo:
+**17/12, 10:50 — todas as contas, inclusive as antigas.** Perguntei sobre o PECR: as contas antigas nunca tiveram a opção de recusar no cadastro. A resposta foi **ligar para todos, inclusive as contas que já existem**, porque "a maioria são e-mails de testes". Continuam valendo:
 
 - o link de cancelar em todo e-mail (`email-unsubscribe`);
 - o interruptor em Settings.
+
+**17/12, 11:01 — as regras completas:**
+
+1. **Todo tipo de cadastro e login entra.** Hoje são três, e todos criam a linha em `auth.users`:
+   - e-mail e senha (`AuthForm`);
+   - Google (`OAuthButtons`);
+   - convite do `stripe-webhook` (`inviteUserByEmail`), para quem assina antes de criar a conta.
+
+   Um provedor novo no futuro (Apple, por exemplo) tem que entrar sem mudar nada.
+2. **Todo mundo recebe**, todos os dias:
+   - alertas;
+   - boosts do dia;
+   - instruções de como começar a usar as técnicas do SnapGain para economizar e converter em passagens aéreas (Avios), com dicas.
+3. **"Só favoritas" só vale quando a pessoa escolhe.** Só quem mudar a notificação para "só minhas favoritas" passa a receber apenas o que marcou.
+4. **Sem favoritas, recebe o e-mail geral**, mesmo com "só favoritas" marcado. Ele diz:
+   - quais lojas estão com boost;
+   - qual loja está pagando mais;
+   - qual estratégia usar.
 
 ### O que o Cowork já fez no banco (17/12)
 
@@ -27,11 +45,9 @@ Perguntei sobre o PECR: as contas antigas nunca tiveram a opção de recusar no 
   - `favourites_email_enabled = true`;
   - `boost_email_enabled = true`;
   - `student_email_enabled = user_profiles.is_student`.
-- A conta sem e-mail confirmado ficou de fora.
-- As 2 linhas que já existiam ficaram como estavam.
-- Resultado: `list_daily_email_recipients()` devolve **12** (antes eram 2).
+- `list_daily_email_recipients()` devolve 12 (antes eram 2). A conta que ainda não confirmou o e-mail entra quando confirmar (veja o item 1 abaixo).
 
-### O que ainda impede "todos os dias para todos"
+### Como está hoje
 
 Rodei a `daily-boost-digest` em teste (`dry_run=1`) às 10:55. Com 12 candidatos:
 
@@ -41,32 +57,106 @@ Rodei a `daily-boost-digest` em teste (`dry_run=1`) às 10:55. Com 12 candidatos
 | Pulado: não assinante (`skipped_not_premium`) | 8 |
 | Pulado: sem novidade (`skipped_empty`) | 3 |
 
-Ligar o interruptor não basta. A função precisa mudar.
+O e-mail de hoje só fala das favoritas.
 
 ### O que fazer (repo `src`)
 
-1. **Migration `0061_daily_email_default_on.sql`.** A `handle_new_user_email_prefs()` passa a ligar o e-mail **por padrão**: só não liga quando `raw_user_meta_data->>'daily_email' = 'false'`.
-   - Assim, quem entra pelo Google (OAuth) também recebe. Hoje essas contas ficam sem linha de preferências e nunca recebem.
-   - Manter `student_email_enabled = is_student`.
-2. **`signupEmailMetadata(dailyEmail)`** (`src/lib/emailPrefs.js`) manda `{ daily_email: false }` quando a caixa é desmarcada. Hoje ele manda `{}`, o que viraria "ligado" com a migration nova. Atualizar o teste.
-3. **`daily-boost-digest` para não assinantes:** em vez de pular, mandar uma versão gratuita.
-   - Ela mostra **só o que o site já mostra para quem não assina**. A regra de não revelar nada que o site esconde continua valendo.
-   - Por exemplo: os boosts do dia que aparecem para quem não assina, com uma linha "Start your free trial / upgrade to see the best route for each store".
-   - Status do log: `sent_free`, ou `sent` com `extra.version = 'free'`.
-4. **Sem favoritas ou sem novidade nas favoritas:** em vez de `skipped_empty`, mandar "Today's top boosts", com os maiores boosts do dia no site todo.
-   - `skipped_empty` fica só para o caso raro de o site inteiro não ter nada novo no dia.
-5. **Prompt no site (`DailyEmailPrompt`):** com o e-mail ligado por padrão, ele quase não aparece mais. Deixe como está; não precisa apagar.
-6. **Volume:** são 12 contas hoje. O plano grátis da Resend permite 100 e-mails por dia. Pôr no resumo da função um aviso quando `candidates > 80`, para o dono trocar de plano a tempo.
-7. Testes: unitários do `digest.ts` para:
-   - a versão gratuita;
-   - o "top boosts" de quem não tem favoritas.
+#### 1. Ninguém fica de fora, qualquer que seja o login
+
+Migration `0061_daily_email_for_everyone.sql`.
+
+**Recebe por padrão.** A `list_daily_email_recipients()` passa a usar `LEFT JOIN user_notification_prefs` e devolve toda conta que cumpre as três condições:
+
+- tem `email`;
+- tem `email_confirmed_at` preenchido (Google e convite já vêm confirmados);
+- **não desligou o e-mail**.
+
+Conta sem linha de preferências conta como **ligada**. Assim não importa por onde a pessoa entrou, nem se um gatilho falhou.
+
+**Desligar tem que ser explícito.** Coluna nova `daily_email_enabled boolean not null default true`, que é o interruptor geral.
+
+- Na migration, copiar o estado atual para ela: `daily_email_enabled = favourites_email_enabled or student_email_enabled`. Hoje são 12 contas, todas ligadas.
+- O link de cancelar "all" e o interruptor de Settings passam a gravar nela.
+
+**Cadastro.** A `handle_new_user_email_prefs()` cria a linha para **toda** conta nova. O e-mail fica ligado, a não ser que `raw_user_meta_data->>'daily_email' = 'false'`.
+
+`signupEmailMetadata()` passa a mandar `{ daily_email: false }` quando a caixa é desmarcada. Hoje manda `{}`. Atualizar o teste.
+
+#### 2. O que a pessoa escolhe
+
+Coluna nova `daily_email_scope text not null default 'all' check (daily_email_scope in ('all','favourites'))`.
+
+| Escolha | O que recebe |
+| --- | --- |
+| `all` (padrão de todo mundo) | o **e-mail geral** do item 3, com as favoritas no topo se a pessoa tiver alguma |
+| `favourites` | **só** as novidades das lojas favoritas, mais a parte de estudante se ela estiver ligada |
+| `favourites` com **0 favoritas** | o e-mail geral, igual a `all` (regra 4 do dono) |
+
+**Onde a pessoa escolhe:**
+
+- em Settings, um seletor de três opções:
+  - "Everything: boosts, top stores, strategies and tips" (padrão);
+  - "Only my favourite stores";
+  - "Off";
+- na página de favoritas (`/alerts`, "My favourites"), um atalho "Email me only about these stores", que grava `favourites`.
+
+O link de cancelar no rodapé continua igual.
+
+#### 3. O e-mail geral (`daily-boost-digest`)
+
+Um e-mail por dia por pessoa, com estas seções, nesta ordem:
+
+1. **Your stores**, só se a pessoa tiver favoritas com novidade: o que já existe hoje.
+2. **Boosted today**: as lojas com boost novo ou que acaba hoje, até 8, ordenadas pelo ganho.
+3. **Paying the most today**: as 5 lojas com a maior taxa do dia. Usar o `bestCashback` de sempre, que já respeita "até X%" e a regra de não somar Rakuten ou NX com gift card.
+4. **Strategy to try**: uma estratégia de `curated_strategies` por dia, em rodízio, com uma frase de quando ela vale a pena.
+5. **Getting started tip**: uma dica por dia, numa sequência contada a partir do cadastro (dia 1, dia 2…). O tema é começar a economizar e transformar em Avios e passagens. Por exemplo:
+   - pôr os cartões na carteira;
+   - o primeiro cashback;
+   - como funciona o boost;
+   - gift card + cashback;
+   - o cartão Barclaycard Avios (1 Avios por £1);
+   - juntar Avios;
+   - trocar Avios por voo (Reward Flight Saver);
+   - os erros que fazem o cashback não ser registrado.
+
+   Guardar numa tabela `email_tips (day int, title, body, link)`. A primeira leva sai do playbook, do `/learn/platforms` e do e-book. **O dono revisa o texto antes de ir ao ar**; o Cowork confere.
+
+   Depois da última dica, recomeçar com dicas avançadas ou repetir as melhores.
+6. **Students**, só para quem é estudante: o que já existe hoje.
+
+**Nunca pular por falta de novidade.** As seções 2 a 5 sempre têm conteúdo. `skipped_empty` só fica para o caso de o banco não responder.
+
+#### 4. Quem não assina recebe também, mas sem entregar o que o site cobra
+
+Hoje o e-mail pula quem não assina (`skipped_not_premium`). O dono quer que todos recebam. Quem não assina, fora do teste grátis, ganha uma versão com estas regras:
+
+- **Boosted today** e **Paying the most today**: nome da loja e a taxa.
+  - Sem a rota completa: sem a ordem das plataformas e sem gift card.
+  - Em cada loja, o botão "See the best route", que leva a `/pricing` ou ao teste grátis.
+- **Strategy to try**: o nome da estratégia e a frase de quando ela vale a pena. Os passos ficam no site.
+- **Getting started tip**: completa. É conteúdo de ensino, já aberto em `/learn/platforms` e `/library`.
+- No log: `sent`, com `extra.version = 'free'`.
+
+#### 5. Volume e testes
+
+- Hoje são 12 contas. O plano grátis da Resend permite 100 e-mails por dia. Pôr no resumo da função um aviso quando `candidates > 80`.
+- Testes unitários do `digest.ts` para cinco casos:
+  - assinante com favoritas;
+  - assinante sem favoritas;
+  - `scope = favourites` com favoritas;
+  - `scope = favourites` sem favoritas (tem que cair no e-mail geral);
+  - não assinante.
+- Um teste da migration: uma conta criada pelo Google, sem `raw_user_meta_data.daily_email`, aparece em `list_daily_email_recipients()`.
 
 ### Depois do merge (Cowork)
 
-- Aplicar a 0061.
-- Publicar a `daily-boost-digest`, colando o `index.ts` inteiro.
-- Rodar `dry_run=1` e conferir que as 12 contas aparecem como enviadas.
-- Conferir uma prévia de cada versão (assinante, gratuita, sem favoritas).
+1. Aplicar a 0061.
+2. Publicar a `daily-boost-digest` e a `email-unsubscribe`, colando os `index.ts` inteiros.
+3. Rodar `dry_run=1` e conferir:
+   - as 12 contas aparecem como enviadas, com nenhuma pulada;
+   - uma prévia de cada versão: assinante, não assinante, sem favoritas e só favoritas.
+4. Criar uma conta de teste pelo Google e conferir que ela aparece na lista de quem recebe.
 
 ---
 
@@ -114,7 +204,7 @@ Todos com "Skip" e com a barra de progresso que já existe.
 1. **Seus cartões.** Reaproveitar o `StepWallet`: Barclaycard Avios, Amex, Monzo e outros.
 2. **Suas lojas.** A pessoa escolhe até 5 favoritas de uma grade de lojas populares, com busca. Na mesma tela:
    - "I'm a student", que preenche `is_student`, se ainda não estiver marcado;
-   - a caixa do e-mail diário, **já marcada** e com texto claro para desmarcar. É a opção de recusar que o PECR pede, importante para quem entrou pelo Google.
+   - a caixa do e-mail diário, **já marcada** e com texto claro para desmarcar. É a opção de recusar que o PECR pede, importante para quem entrou pelo Google. Desmarcar grava `daily_email_enabled = false`.
 3. **Sua primeira economia.** Para a primeira favorita, mostrar a melhor rota com uma compra de exemplo de £50: "You'd get back £X.XX at <loja>".
    - Usar os cartões do passo 1 e o mesmo motor do `/compare`.
    - Botão "See the full route", que abre o `/compare` dessa loja.
