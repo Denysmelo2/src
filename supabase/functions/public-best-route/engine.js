@@ -928,7 +928,11 @@ function computeStrategies({
       // falls back to the platform-level affiliate from affiliateLinks.js.
       affiliateLink: o.affiliate_link || getAffiliateLink(o.airline),
       lastVerifiedAt: o.last_verified_at,
-      offerId: o.id
+      offerId: o.id,
+      // ASOS on Avios: "Up to 18 Avios per £1" (point_offers.conditions).
+      // The earn rate is the ceiling, so the route says "Up to".
+      conditions: o.conditions || null,
+      isUpTo: o.conditions === "Up to"
     };
   };
   const giftCardLayer = (g) => {
@@ -976,7 +980,7 @@ function computeStrategies({
       id: `points-${o.id}`,
       type: "points",
       title: display,
-      subtitle: `${layer.earnRate} ${layer.earnRate === 1 ? "point" : "points"} per \xA31`,
+      subtitle: `${layer.isUpTo ? "Up to " : ""}${layer.earnRate} ${layer.earnRate === 1 ? "point" : "points"} per \xA31`,
       // gbpReturn drives the internal ranking, but we DON'T show the £
       // equivalent in the UI — points are worth more than the minimum
       // conversion rate suggests on premium redemptions, and pricing
@@ -990,6 +994,8 @@ function computeStrategies({
       points: layer.points,
       pointUnit: layer.pointUnit,
       boosterAvailable: layer.boosterAvailable,
+      isUpTo: layer.isUpTo,
+      conditions: layer.conditions,
       layers: [layer],
       raw: o
     });
@@ -1519,12 +1525,17 @@ function publicRouteView(item, amount = PUBLIC_EXAMPLE_GBP) {
   const saving = savingSummary(item, amount);
   if (!saving || !(saving.gbp > 0))
     return null;
-  const view = { title: saving.title, steps: [], display: saving.display, pct: saving.pct, openUrl: null, openLabel: null };
+  const view = { title: saving.title, steps: [], display: saving.display, pct: saving.pct, conditions: null, openUrl: null, openLabel: null };
   if (item.source !== "auto" || !item.strategy) {
     view.steps = saving.title ? [saving.title] : [];
     return view;
   }
   const layers = item.strategy.layers || [];
+  if (layers.some((l) => l?.isUpTo && l.ratePctMax == null)) {
+    view.conditions = "Up to";
+    if (!/^up to /i.test(view.display))
+      view.display = `Up to ${view.display}`;
+  }
   view.steps = layers.map((l) => `${platformLabel(l.platform)}${KIND_SUFFIX[l.kind] || ""}`).filter(Boolean);
   const first = layers[0];
   const url = item.strategy.openUrl || resolveOpenUrl({ rowUrl: first?.affiliateLink || null, platform: first?.platform, fallback: null });

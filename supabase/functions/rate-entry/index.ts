@@ -44,6 +44,7 @@
 //   { action: 'save',       source: 'everup',
 //     edits: [{ id: '<uuid>', value: 7.8 }, ...] }
 //   { action: 'reconfirm',  source: 'everup', confirm: true }
+//   { action: 'touch',      source: 'everup', ids: ['<uuid>', ...] }
 //   { action: 'deactivate', source: 'everup', ids: ['<uuid>', ...] }
 //
 // `reconfirm` re-stamps last_verified_at WITHOUT changing a rate: the
@@ -51,6 +52,11 @@
 // is a human assertion, which is exactly what `nx-sync` got wrong by
 // making it automatically. It needs confirm: true, it is scoped to one
 // source, and the UI says in words what is being asserted.
+//
+// `touch` is the same assertion for named rows only: the operator looked
+// at THIS store on the source and its rate is unchanged ("Same today" on
+// one row of /admin/rates). It writes last_verified_at and nothing else,
+// and only on active rows of the allowlisted platform.
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -289,6 +295,41 @@ serve(async (req) => {
     });
   }
 
+  // ── touch ──────────────────────────────────────────────────────────
+  // "I looked at these stores just now and their rates are unchanged."
+  // Only last_verified_at is written; the rate column is never sent.
+  if (action === 'touch') {
+    const ids = Array.isArray(payload.ids) ? payload.ids.map(String) : null;
+    if (!ids || ids.length === 0) {
+      return json({ ok: false, error: 'ids must be a non-empty array' }, 400);
+    }
+    if (ids.length > MAX_EDITS) {
+      return json({ ok: false, error: `at most ${MAX_EDITS} ids per call` }, 400);
+    }
+    const bad = ids.find((id) => !UUID_RE.test(id));
+    if (bad) return json({ ok: false, error: `not a uuid: ${bad}` }, 400);
+
+    const { data, error } = await admin
+      .from(table)
+      .update({ last_verified_at: stamp })
+      .in('id', ids)
+      .eq('platform', platform)
+      .eq('is_active', true)
+      .select('id');
+    if (error) return json({ ok: false, error: error.message }, 500);
+    const touched = data?.length ?? 0;
+    return json({
+      ok: touched === ids.length,
+      action,
+      source: sourceKey,
+      verifiedAt: stamp,
+      touched,
+      ...(touched === ids.length
+        ? {}
+        : { error: `${ids.length - touched} id(s) are not active offers on this source` }),
+    });
+  }
+
   // ── deactivate ─────────────────────────────────────────────────────
   // The offer is gone from the source. The row stays, so its history and
   // its last real verification date survive; it just stops being shown.
@@ -319,7 +360,7 @@ serve(async (req) => {
   }
 
   return json(
-    { ok: false, error: 'unknown action', allowed: ['list', 'save', 'reconfirm', 'deactivate'] },
+    { ok: false, error: 'unknown action', allowed: ['list', 'save', 'reconfirm', 'touch', 'deactivate'] },
     400
   );
 });

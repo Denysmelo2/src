@@ -98,3 +98,55 @@ test('a broken or missing storage never breaks the page', () => {
   assert.deepEqual(readViewedStores(throwing), []);
   assert.deepEqual(recordViewedStore(throwing, [], 'a'), ['a']);
 });
+
+// ASOS on Avios: point_offers.conditions = 'Up to' (up to 18 Avios per £1).
+// The handover (17/12/2026c): the landing page said "900 Avios"; it has to
+// say "Up to 900 Avios", as the route's own subtitle does.
+const avios = (earn_rate, conditions = null) => ({ id: 'p1', airline: 'avios', earn_rate, conditions, is_active: true, last_verified_at: NOW });
+const MILES = [{ name: 'Avios', conversion_rate: 0.01 }];
+
+test('an "Up to" points rate shows as "Up to 900 Avios", and the route says so too', () => {
+  const { best } = bestRouteForStore({
+    store: { ...STORE, slug: 'asos', name: 'ASOS' },
+    amount: 50,
+    offers: { pointOffers: [avios(18, 'Up to')] },
+    milesPrograms: MILES,
+    includeStacks: true,
+  });
+  assert.equal(best.strategy.subtitle, 'Up to 18 points per £1');
+  const view = publicRouteView(best, 50);
+  assert.equal(view.display, 'Up to 900 Avios');
+  assert.equal(view.conditions, 'Up to');
+});
+
+test('a fixed points rate, or a cashback range, gets no "Up to"', () => {
+  const fixed = bestRouteForStore({
+    store: STORE,
+    amount: 50,
+    offers: { pointOffers: [avios(18)] },
+    milesPrograms: MILES,
+    includeStacks: true,
+  });
+  const view = publicRouteView(fixed.best, 50);
+  assert.equal(view.display, '900 Avios');
+  assert.equal(view.conditions, null);
+
+  const range = bestRouteForStore({
+    store: STORE,
+    amount: 50,
+    offers: { cashbackOffers: [{ ...cashback('Quidco', 10), rate_breakdown: [{ rate: 10 }, { rate: 3 }] }] },
+    includeStacks: true,
+  });
+  const rv = publicRouteView(range.best, 50);
+  assert.ok(!/^Up to/.test(rv.display), rv.display);
+});
+
+test('an "Up to" cashback rate with no breakdown shows "Up to £…"', () => {
+  const { best } = bestRouteForStore({
+    store: STORE,
+    amount: 50,
+    offers: { cashbackOffers: [{ ...cashback('Rakuten', 8), conditions: 'Up to' }] },
+    includeStacks: true,
+  });
+  assert.equal(publicRouteView(best, 50).display, 'Up to £4.00');
+});
