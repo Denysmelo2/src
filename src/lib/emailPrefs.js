@@ -69,6 +69,26 @@ export function signupEmailMetadata(dailyEmail) {
   return { daily_email: Boolean(dailyEmail) };
 }
 
+/**
+ * The onboarding's daily-email box (handover 17/12/2026, part C): the
+ * PECR way to say no, shown to everyone, Google sign-ups included.
+ * Ticked when the email is on; with no choice saved yet, ticked unless
+ * the signup form said no (user_metadata.daily_email === false).
+ */
+export function onboardingEmailDefault(prefs, signupMetadata) {
+  if (prefs?.exists) return Boolean(prefs.favourites);
+  return signupMetadata?.daily_email !== false && signupMetadata?.daily_email !== 'false';
+}
+
+/** What the onboarding box writes, or null when nothing changes. Ticked:
+ *  the email on (and the student section for a student); unticked: every
+ *  email off. */
+export function onboardingEmailPatch({ on, prefs, isStudent }) {
+  if (!on) return prefs?.exists && !prefs.favourites && !prefs.student ? null : ALL_OFF;
+  if (prefs?.exists && prefs.favourites && (!isStudent || prefs.student)) return null;
+  return turnOnPatch(isStudent);
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WHAT = {
   favourites: 'favourites emails',
