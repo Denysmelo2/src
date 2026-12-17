@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   emailPrefsFrom, shouldShowEmailPrompt, turnOnPatch, favouritesPatch, signupEmailMetadata, unsubscribeTarget, ALL_OFF,
+  onboardingEmailDefault, onboardingEmailPatch,
 } from '../src/lib/emailPrefs.js';
 
 test('before 0057 the boost switch stands for the favourites email', () => {
@@ -39,4 +40,22 @@ test('an /email/unsubscribe link', () => {
   });
   assert.equal(unsubscribeTarget('?u=x&s=all&t=' + t), null);
   assert.equal(unsubscribeTarget('?u=0a1b2c3d-1111-4222-8333-444455556666&s=bogus&t=' + t), null);
+});
+
+test('the onboarding box (handover 17/12 part C): ticked unless the email is off or the signup said no', () => {
+  const on = emailPrefsFrom({ favourites_email_enabled: true });
+  const off = emailPrefsFrom({ favourites_email_enabled: false });
+  const none = emailPrefsFrom(null);
+  assert.equal(onboardingEmailDefault(on, {}), true);
+  assert.equal(onboardingEmailDefault(off, {}), false);
+  assert.equal(onboardingEmailDefault(none, {}), true); // Google sign-up
+  assert.equal(onboardingEmailDefault(none, { daily_email: false }), false); // unticked at signup
+  // What it writes.
+  assert.equal(onboardingEmailPatch({ on: true, prefs: on, isStudent: false }), null);
+  assert.deepEqual(onboardingEmailPatch({ on: true, prefs: on, isStudent: true }), turnOnPatch(true));
+  assert.equal(onboardingEmailPatch({ on: true, prefs: emailPrefsFrom({ favourites_email_enabled: true, student_email_enabled: true }), isStudent: true }), null);
+  assert.deepEqual(onboardingEmailPatch({ on: true, prefs: none, isStudent: false }), turnOnPatch(false));
+  assert.deepEqual(onboardingEmailPatch({ on: false, prefs: on, isStudent: false }), ALL_OFF);
+  assert.deepEqual(onboardingEmailPatch({ on: false, prefs: none, isStudent: false }), ALL_OFF);
+  assert.equal(onboardingEmailPatch({ on: false, prefs: off, isStudent: false }), null);
 });

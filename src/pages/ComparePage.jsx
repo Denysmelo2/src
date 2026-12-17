@@ -65,14 +65,15 @@ import { resolveOpenUrl } from '@/lib/affiliateLinks';
 import { RateBreakdown } from '@/components/RateBreakdown';
 import { labelForStrategy } from '@/components/AutoStrategyCard';
 import { compareCashbackVsAvios, gbpToAviosBooster } from '@/lib/aviosMath';
-import { oldestVerifiedAt, reviewedLabel } from '@/lib/dataFreshness';
+import { reviewedLabel } from '@/lib/dataFreshness';
 import { curatedGbp, cardLine } from '@/lib/curatedReturn';
 import { PumpUpBadge } from '@/components/PumpUpBadge';
 import { StudentBadge } from '@/components/StudentBadge';
 import { studentSearchView, studentOffersForStore } from '@/lib/studentDiscount';
 import { StudentOfferInfo } from '@/components/StudentOfferInfo';
-import { rankRoutes, splitCurated, mergeCopies } from '@/lib/rankRoutes';
-import { withCard, cardInclLine } from '@/lib/cardEarn';
+import { splitCurated } from '@/lib/rankRoutes';
+import { cardInclLine } from '@/lib/cardEarn';
+import { rankItems } from '@/lib/bestRoute';
 import { explainBest } from '@/lib/explainBest';
 import { termsLines, exclusionLine } from '@/lib/cashbackTerms';
 import { referralFor } from '@/lib/affiliateLinks';
@@ -109,47 +110,8 @@ function routeBadge(item) {
   return labelForStrategy(item.strategy)?.toUpperCase() || 'EASY';
 }
 
-/** Normalise a curated strategy into the same shape we use for the
- * unified route list — so ranking, badge and expand UX share code. */
-function curatedToItem(curated, amount) {
-  // Today's return from today's rates (lib/curatedReturn.js, attached
-  // by useCuratedStrategies), never the typed hero_return_pct. The card
-  // step is out of it (owner, 05/11/2026, option a), and so are the
-  // strategy's bonus Avios (e.g. linking Uber to BA): both can be had on
-  // any route, so they are shown beside the route, not ranked.
-  const total = curatedGbp(curated.live, amount) || 0;
-  return {
-    source: 'curated',
-    id: `curated-${curated.id}`,
-    title: curated.title,
-    subtitle: curated.live?.label || curated.hero_return_label,
-    gbpReturn: total,
-    gbpReturnDisplay: `£${total.toFixed(2)}`,
-    difficulty: curated.difficulty,
-    // Age of the oldest live rate used; null when no step reads one.
-    verifiedAt: curated.live?.verifiedAt || null,
-    curated,
-  };
-}
-
-/** Same shape as curatedToItem, for an auto-generated route. */
-function autoToItem(s) {
-  return {
-    source: 'auto',
-    id: s.id || `auto-${Math.random()}`,
-    title: s.title,
-    subtitle: s.subtitle,
-    gbpReturn: Number(s.gbpReturn) || 0,
-    gbpReturnDisplay: s.gbpReturnDisplay,
-    // When this route's numbers were last checked against the provider.
-    // Taken from the layers rather than the strategy's own field, because
-    // a stack has no single date and the honest one is the oldest of its
-    // parts — see lib/dataFreshness.js. Dropping this on the way up is
-    // what let a rate from May render exactly like one from this morning.
-    verifiedAt: oldestVerifiedAt(s.layers),
-    strategy: s,
-  };
-}
+// curatedToItem / autoToItem / the ranking live in lib/bestRoute.js, shared
+// with the onboarding (handover 17/12/2026, parts B and C).
 
 // ─────────────────────────────────────────────────────────────────────
 // Subcomponents
@@ -1367,7 +1329,7 @@ function ComparePage() {
   // Curated "compare" cards (live_compare) are not routes: they compare
   // the automatic routes, so they sit under the first box with no £ of
   // their own (handover 04/11/2026, task 5).
-  const { ranked: rankedCurated, compare: compareCards } = useMemo(
+  const { compare: compareCards } = useMemo(
     () => splitCurated(curatedStrategies),
     [curatedStrategies]
   );
@@ -1377,20 +1339,13 @@ function ComparePage() {
   // ou nao"); on a tie the automatic route wins (lib/rankRoutes.js).
   const rankedRoutes = useMemo(() => {
     if (!submitted) return [];
-    const amount = amountParsed.value || 0;
-    // A curated route that only copies an automatic one rides along
-    // with it as its step-by-step guide (lib/rankRoutes.js mergeCopies).
-    const { curated, auto } = mergeCopies(
-      rankedCurated.map((c) => curatedToItem(c, amount)),
-      autoStrategies.map(autoToItem)
-    );
-    // The user's card is added after mergeCopies (which compares the
-    // routes without it) and before ranking, so the order follows what
-    // the user really gets.
-    return rankRoutes([...curated, ...auto].map((it) => withCard(it, amount, bestCard)));
+    // Same ranking as the onboarding (lib/bestRoute.js rankItems): curated
+    // copies ride along with their automatic twin, the user's card goes
+    // inside each total, best £ first.
+    return rankItems({ autoStrategies, curatedStrategies, amount: amountParsed.value || 0, bestCard }).routes;
   }, [
     submitted,
-    rankedCurated,
+    curatedStrategies,
     autoStrategies,
     amountParsed.value,
     milesPrograms,
