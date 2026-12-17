@@ -6,10 +6,11 @@
 //     replaces the boost email: boosts come first in it; the old
 //     boost_email_enabled is written alongside until the change is done);
 //   * student_email_enabled: student discounts, for "I'm a student" only.
-// Both are opt-in (PECR reg 22). A new account gets them from the signup
-// checkbox (ticked by default, clear to untick: soft opt-in, owner's
-// decision 11/12); existing users see a notice they can close, with a
-// button to switch the email on. No email asks for permission.
+// Since 17/12 (owner's decision, src 0061) the email is on for every
+// account: a new account gets it unless the signup checkbox (ticked by
+// default, clear to untick) is cleared; accounts made through Google get
+// it too. Every email has a one-click switch-off link, and Settings has
+// the switches. The notice below still shows to anyone with it off.
 //
 // Pure: tests/emailPrefs.test.js runs it under plain Node.
 
@@ -62,9 +63,10 @@ export function favouritesPatch(on) {
 /** Everything off (Settings ?notifications=off, the old links). */
 export const ALL_OFF = { favourites_email_enabled: false, boost_email_enabled: false, student_email_enabled: false };
 
-/** The signup metadata for the checkbox (read by the 0057 trigger). */
+/** The signup metadata for the checkbox (read by the 0061 trigger: the
+ *  email is on unless daily_email is false, so an untick must say so). */
 export function signupEmailMetadata(dailyEmail) {
-  return dailyEmail ? { daily_email: true } : {};
+  return { daily_email: Boolean(dailyEmail) };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

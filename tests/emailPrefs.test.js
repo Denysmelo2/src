@@ -28,7 +28,8 @@ test('what the switches write', () => {
   assert.deepEqual(favouritesPatch(false), { favourites_email_enabled: false, boost_email_enabled: false });
   assert.deepEqual(ALL_OFF, { favourites_email_enabled: false, boost_email_enabled: false, student_email_enabled: false });
   assert.deepEqual(signupEmailMetadata(true), { daily_email: true });
-  assert.deepEqual(signupEmailMetadata(false), {});
+  // 0061: the email is on by default, so an unticked box must send false.
+  assert.deepEqual(signupEmailMetadata(false), { daily_email: false });
 });
 
 test('an /email/unsubscribe link', () => {
