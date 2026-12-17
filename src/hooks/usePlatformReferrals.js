@@ -11,6 +11,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/customSupabaseClient';
 import { setPlatformReferrals, referralsVersion } from '@/lib/affiliateLinks';
+import { fetchPlatformReferralRows } from '@/lib/storeRouteData';
 
 let loading = null;
 const listeners = new Set();
@@ -18,14 +19,9 @@ const listeners = new Set();
 function load() {
   if (loading) return loading;
   loading = (async () => {
-    const base = await supabase.from('platform').select('code, slug, name, affiliate_url');
-    if (base.error) return;
-    const codes = await supabase
-      .from('platform')
-      .select('code, referral_code, referral_reward, referral_note')
-      .not('referral_code', 'is', null);
-    const byCode = new Map(codes.error ? [] : (codes.data || []).map((r) => [r.code, r]));
-    setPlatformReferrals((base.data || []).map((r) => ({ ...r, ...(byCode.get(r.code) || {}) })));
+    const rows = await fetchPlatformReferralRows(supabase);
+    if (!rows) return;
+    setPlatformReferrals(rows);
     for (const fn of listeners) fn(referralsVersion());
   })().catch(() => {});
   return loading;

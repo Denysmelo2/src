@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/customSupabaseClient';
 import { hiddenBeforeIso } from '@/lib/dataFreshness';
-import { computeCuratedLive, liveStepKind, stepStoreSlugs } from '@/lib/curatedReturn';
+import { fetchStoreOffers, fetchCuratedStrategies, attachLiveReturns, fetchMilesPrograms } from '@/lib/storeRouteData';
 import { studentBadgeOffer } from '@/lib/studentDiscount';
 
 /**
@@ -308,103 +308,18 @@ export function useStoreOffers(storeId) {
 
     // Offers not verified in STALE_DAYS are hidden (see hiddenBeforeIso).
     // Recomputed on every fetch so a long-open page keeps the same rule.
-    const fetchAll = () => {
-      const cutoff = hiddenBeforeIso();
-      return Promise.all([
-        supabase
-          .from('cashback_offers')
-          .select('id, store_id, platform, rate, rate_breakdown, affiliate_link, conditions, last_verified_at, is_active')
-          .eq('store_id', storeId)
-          .eq('is_active', true)
-          .gte('last_verified_at', cutoff)
-          .order('rate', { ascending: false }),
-        supabase
-          .from('point_offers')
-          .select('id, store_id, airline, earn_rate, affiliate_link, booster_available, conditions, last_verified_at, is_active')
-          .eq('store_id', storeId)
-          .eq('is_active', true)
-          .gte('last_verified_at', cutoff)
-          .order('earn_rate', { ascending: false }),
-        supabase
-          .from('gift_card_offers')
-          .select('id, store_id, platform, discount_pct, affiliate_link, conditions, valid_to, last_verified_at, is_active')
-          .eq('store_id', storeId)
-          .eq('is_active', true)
-          .gte('last_verified_at', cutoff)
-          .order('discount_pct', { ascending: false }),
-        // Fixed "N Avios per order" bonuses (0035), e.g. Sainsbury's
-        // Grocery: 700 / 800 / 100 Avios by customer type and channel.
-        supabase
-          .from('point_bonus_offers')
-          .select('id, store_id, airline, bonus_points, customer_type, channel, min_spend, affiliate_link, conditions, last_verified_at')
-          .eq('store_id', storeId)
-          .eq('is_active', true)
-          .gte('last_verified_at', cutoff)
-          .order('bonus_points', { ascending: false }),
-        // Student discounts (0045). Read for everyone; the pages show
-        // them only when user_profiles.is_student is true.
-        supabase
-          .from('student_offers')
-          .select('id, store_id, platform, discount_pct, title, channel, last_verified_at')
-          .eq('store_id', storeId)
-          .eq('is_active', true)
-          .gte('last_verified_at', cutoff)
-          .order('discount_pct', { ascending: false }),
-        // The shop's name on the platform when it differs ("Currys
-        // Partsmaster" on NX), src 0047. On its own: before the column
-        // exists this read fails and only the step text goes back to
-        // the store's name, never the offers above (lesson of 17/11).
-        supabase
-          .from('cashback_offers')
-          .select('id, source_name')
-          .eq('store_id', storeId)
-          .eq('is_active', true)
-          .not('source_name', 'is', null),
-        // The shop's "Terms & Exclusions" (Rakuten), src 0050. On its own
-        // for the same reason: before the column exists only "See terms"
-        // is missing.
-        supabase
-          .from('cashback_offers')
-          .select('id, terms')
-          .eq('store_id', storeId)
-          .eq('is_active', true)
-          .not('terms', 'is', null),
-        // The full student offer (src 0056, 11/12/2026): general or not,
-        // £ amount, conditions, text, terms, how to redeem, end date. On
-        // its own like the two above: before 0056 this read fails and the
-        // rows stay what they were (every one a general discount).
-        supabase
-          .from('student_offers')
-          .select('id, is_general, discount_gbp, conditions, description, terms, how_to_redeem, ends_at')
-          .eq('store_id', storeId)
-          .eq('is_active', true)
-          .gte('last_verified_at', cutoff),
-      ]);
-    };
+    const fetchAll = () => fetchStoreOffers(supabase, storeId);
 
-    const apply = ([cbRes, ptRes, gcRes, bnRes, stRes, snRes, tmRes, sxRes]) => {
+    // A table that failed keeps what was shown before (lib/storeRouteData.js
+    // returns null for it).
+    const apply = (r) => {
       if (!alive) return;
-      const sourceNames = new Map(snRes?.error ? [] : (snRes?.data || []).map((r) => [r.id, r.source_name]));
-      const terms = new Map(tmRes?.error ? [] : (tmRes?.data || []).map((r) => [r.id, r.terms]));
-      if (cbRes.error) setError(cbRes.error);
-      else
-        setCashbackOffers(
-          (cbRes.data || []).map((o) => ({
-            ...o,
-            ...(sourceNames.has(o.id) ? { source_name: sourceNames.get(o.id) } : {}),
-            ...(terms.has(o.id) ? { terms: terms.get(o.id) } : {}),
-          }))
-        );
-      if (ptRes.error) setError(ptRes.error);
-      else setPointOffers(ptRes.data || []);
-      if (gcRes.error) setError(gcRes.error);
-      else setGiftCardOffers(gcRes.data || []);
-      // A missing bonus table must not hide the other offers.
-      setBonusOffers(bnRes.error ? [] : bnRes.data || []);
-      const studentExtra = new Map(sxRes?.error ? [] : (sxRes?.data || []).map((r) => [r.id, r]));
-      setStudentOffers(
-        stRes.error ? [] : (stRes.data || []).map((r) => ({ ...r, ...(studentExtra.get(r.id) || {}) }))
-      );
+      if (r.error) setError(r.error);
+      if (r.cashbackOffers) setCashbackOffers(r.cashbackOffers);
+      if (r.pointOffers) setPointOffers(r.pointOffers);
+      if (r.giftCardOffers) setGiftCardOffers(r.giftCardOffers);
+      setBonusOffers(r.bonusOffers || []);
+      setStudentOffers(r.studentOffers || []);
       setLoading(false);
     };
 
@@ -520,78 +435,6 @@ export function useStudentStoreMap(storeIds) {
   return map;
 }
 
-/**
- * Today's rates for the live steps of these curated strategies, and each
- * strategy with `live` attached (lib/curatedReturn.js). Offers follow the
- * site-wide rule: active and verified in the last STALE_DAYS.
- *
- * contextStoreId is the store being looked at (Compare, store page); a
- * live step with no store_slug reads its rate there, else at the
- * strategy's target store.
- */
-async function attachLiveReturns(strategies, contextStoreId = null) {
-  const list = strategies || [];
-  if (list.length === 0) return list;
-  const slugs = stepStoreSlugs(list);
-  const ids = new Set();
-  if (contextStoreId) ids.add(contextStoreId);
-  for (const s of list) {
-    const needsDefault = (Array.isArray(s.steps) ? s.steps : []).some(
-      (st) => liveStepKind(st) && !st.store_slug
-    );
-    if (needsDefault && s.target_store_id) ids.add(s.target_store_id);
-  }
-
-  const storesBySlug = new Map();
-  const storesById = new Map();
-  const giftCards = new Map();
-  const cashback = new Map();
-  const ors = [];
-  if (ids.size) ors.push(`id.in.(${[...ids].join(',')})`);
-  if (slugs.length) ors.push(`slug.in.(${slugs.map((x) => `"${x}"`).join(',')})`);
-  if (ors.length) {
-    const { data: stores, error } = await supabase
-      .from('stores')
-      .select('id, slug, name')
-      .or(ors.join(','));
-    if (error) console.warn('[curated live] stores:', error.message);
-    for (const st of stores || []) {
-      storesById.set(st.id, st);
-      storesBySlug.set(st.slug, st);
-    }
-  }
-  const storeIds = [...storesById.keys()];
-  if (storeIds.length) {
-    const cutoff = hiddenBeforeIso();
-    const [gc, cb] = await Promise.all([
-      supabase
-        .from('gift_card_offers')
-        .select('store_id, platform, discount_pct, conditions, valid_to, last_verified_at, affiliate_link')
-        .in('store_id', storeIds)
-        .eq('is_active', true)
-        .gte('last_verified_at', cutoff),
-      supabase
-        .from('cashback_offers')
-        .select('store_id, platform, rate, last_verified_at, affiliate_link')
-        .in('store_id', storeIds)
-        .eq('is_active', true)
-        .gte('last_verified_at', cutoff),
-    ]);
-    if (gc.error) console.warn('[curated live] gift cards:', gc.error.message);
-    if (cb.error) console.warn('[curated live] cashback:', cb.error.message);
-    for (const o of gc.data || []) {
-      if (!giftCards.has(o.store_id)) giftCards.set(o.store_id, []);
-      giftCards.get(o.store_id).push(o);
-    }
-    for (const o of cb.data || []) {
-      if (!cashback.has(o.store_id)) cashback.set(o.store_id, []);
-      cashback.get(o.store_id).push(o);
-    }
-  }
-
-  const ctx = { contextStoreId, storesBySlug, storesById, giftCards, cashback };
-  return list.map((s) => ({ ...s, live: computeCuratedLive(s, ctx) }));
-}
 
 /**
  * useCuratedStrategies — multi-step "Pro Strategies" curated from
@@ -627,51 +470,11 @@ export function useCuratedStrategies(storeId, storeCategories = null) {
     let alive = true;
     setLoading(true);
 
-    const cats = Array.isArray(storeCategories)
-      ? storeCategories.filter(Boolean)
-      : storeCategories
-      ? [storeCategories]
-      : [];
-
-    // PostgREST OR filter: target_store_id = X
-    //   OR applicable_store_ids contains X
-    //   OR applicable_categories overlaps store.category[]
-    // .cs.{...} = contains; .ov.{...} = overlap (array operators).
-    const filters = [
-      `target_store_id.eq.${storeId}`,
-      `applicable_store_ids.cs.{${storeId}}`,
-    ];
-    if (cats.length > 0) {
-      // Quote each value safely. Categories don't contain commas in our data.
-      const wrap = cats.map((c) => `"${c}"`).join(',');
-      filters.push(`applicable_categories.ov.{${wrap}}`);
-    }
-
-    supabase
-      .from('curated_strategies')
-      .select(
-        'id, slug, title, description, hero_return_pct, hero_return_label, bonus_points, bonus_points_program, difficulty, category, tags, target_store_id, applicable_store_ids, applicable_categories, steps, is_premium, playbook_only, display_order, updated_at, live_compare'
-      )
-      .eq('is_active', true)
-      .eq('playbook_only', false)
-      .or(filters.join(','))
-      .order('display_order', { ascending: true })
-      .then(async ({ data, error }) => {
-        if (error) console.warn('[useCuratedStrategies] error:', error.message);
-        let withLive = [];
-        try {
-          withLive = await attachLiveReturns(data || [], storeId);
-        } catch (err) {
-          console.warn('[useCuratedStrategies] live rates:', err?.message || err);
-        }
-        if (!alive) return;
-        const shown = withLive
-          .filter((s) => s.live && s.live.missing.length === 0)
-          // Stable: equal % keeps display_order from the query.
-          .sort((a, b) => (b.live.pct ?? -1) - (a.live.pct ?? -1));
-        setStrategies(shown);
-        setLoading(false);
-      });
+    fetchCuratedStrategies(supabase, storeId, storeCategories).then((shown) => {
+      if (!alive) return;
+      setStrategies(shown);
+      setLoading(false);
+    });
 
     return () => {
       alive = false;
@@ -708,7 +511,7 @@ export function useCuratedPlaybook() {
         // rate today stays listed, but the card shows no number for it.
         let withLive = data || [];
         try {
-          withLive = await attachLiveReturns(data || []);
+          withLive = await attachLiveReturns(supabase, data || []);
         } catch (err) {
           console.warn('[useCuratedPlaybook] live rates:', err?.message || err);
         }
@@ -765,21 +568,15 @@ export function useMilesPrograms() {
 
   useEffect(() => {
     let alive = true;
-    supabase
-      .from('miles_programs')
-      .select('id, slug, name, conversion_rate, booster_url, is_active')
-      .eq('is_active', true)
-      .order('name')
-      .then(({ data, error }) => {
-        if (!alive) return;
-        if (error) console.warn('[useMilesPrograms] error:', error.message);
-        setPrograms(data || []);
-        setLoading(false);
-      }, (err) => {
-        if (!alive) return;
-        console.warn('[useMilesPrograms] unexpected error:', err);
-        setLoading(false);
-      });
+    fetchMilesPrograms(supabase).then((rows) => {
+      if (!alive) return;
+      setPrograms(rows);
+      setLoading(false);
+    }, (err) => {
+      if (!alive) return;
+      console.warn('[useMilesPrograms] unexpected error:', err);
+      setLoading(false);
+    });
     return () => {
       alive = false;
     };
