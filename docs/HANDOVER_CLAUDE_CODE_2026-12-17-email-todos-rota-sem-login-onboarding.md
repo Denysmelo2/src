@@ -219,6 +219,6 @@ Todos com "Skip" e com a barra de progresso que já existe.
 
 ## Ordem sugerida
 
-**A** primeiro: é o mais curto e já tem dados no banco. Depois **C**, e por último **B**, porque B pede a RPC nova.
+**A** primeiro: o banco já está pronto e é a prioridade do dono. Depois **C**, e por último **B**, porque B pede a RPC nova.
 
 **B e C podem usar a mesma função** de "melhor rota de uma loja". Vale escrevê-la uma vez só.
