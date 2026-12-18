@@ -17,6 +17,12 @@
 //   * an alert is marked as "above" only once its email is sent: a failed
 //     send tries again the next day;
 //   * log: boost_digest_log, kind 'rate_alert', version 'pro' | 'free';
+//   * push (src 0070): once the email is sent, the same alerts go to the
+//     person's phone too ("My rate alerts" on, a device in
+//     push_subscriptions), ./alerts.ts alertNotice(); log kind
+//     'push_rate_alert'. A failed push changes nothing: the email decides,
+//     and is_above is still written only after the email. Before 0070 or
+//     without the VAPID keys, no push and the emails go out as before;
 //   * the summary warns when today's rate-alert emails plus the daily
 //     email's candidates pass 80: Resend's free plan sends 100 a day.
 //
@@ -35,8 +41,9 @@
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { planAlerts, renderAlertEmail, type AlertRow, type RateRow } from './alerts.ts';
+import { alertNotice, planAlerts, renderAlertEmail, type AlertRow, type Fired, type RateRow } from './alerts.ts';
 import { unsubscribeQuery, alertSection } from '../_shared/emailToken.ts';
+import { devicesOf, loadVapid, sendToDevices, type Device, type Vapid } from '../_shared/webpush.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -95,17 +102,40 @@ async function sendViaResend(p: { to: string; subject: string; html: string; tex
   return await res.json();
 }
 
-async function log(userId: string, status: string, count: number, extra: Record<string, unknown> = {}) {
+async function log(userId: string, status: string, count: number, extra: Record<string, unknown> = {}, kind = 'rate_alert') {
   const { error } = await supabase.from('boost_digest_log').insert({
     user_id: userId,
     sent_at: new Date().toISOString(),
     event_count: count,
     since: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
     status,
-    kind: 'rate_alert',
+    kind,
     ...extra,
   });
-  if (error) console.error(`boost_digest_log (${status}):`, error.message);
+  if (error) console.error(`boost_digest_log (${kind} ${status}):`, error.message);
+}
+
+/** Who gets the push with their email (src 0070): people with "My rate
+ *  alerts" on and a device. Empty before 0070 (the rpc is missing). */
+async function pushTargets(userIds: string[], dryRun: boolean) {
+  const none = { on: new Set<string>(), devices: new Map<string, Device[]>(), vapid: null as Vapid | null };
+  if (!userIds.length) return none;
+  const { data, error } = await supabase.rpc('list_push_users');
+  if (error) {
+    console.error('list_push_users:', error.message);
+    return none;
+  }
+  const want = new Set(userIds);
+  const on = new Set(((data || []) as Array<{ user_id: string; rate_alert_on: boolean }>).filter((p) => p.rate_alert_on && want.has(p.user_id)).map((p) => p.user_id));
+  if (!on.size || dryRun) return { ...none, on };
+  const vapid = await loadVapid(supabase);
+  if (!vapid) return none;
+  try {
+    return { on, devices: await devicesOf(supabase, [...on]), vapid };
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    return none;
+  }
 }
 
 Deno.serve(async (req) => {
@@ -149,14 +179,43 @@ Deno.serve(async (req) => {
       ? { warning: `${plan.emails.length} rate-alert emails + ${dailyCount} daily-email candidates = ${total}: Resend's free plan sends 100 emails a day. Time to change plan.` }
       : {}),
   };
-  const previews: Array<{ user_id: string; version: string; subject: string; alerts: number }> = [];
+  const previews: Array<{ user_id: string; version: string; subject: string; alerts: number; push?: string }> = [];
+
+  const push = await pushTargets(plan.emails.map((e) => e.userId), dryRun);
+  summary.push_people = push.on.size;
+  summary.push_sent = 0;
+  summary.push_failed = 0;
+  // The phone notice, after the email (never instead of it).
+  const sendPush = async (userId: string, version: 'pro' | 'free', fired: Fired[]) => {
+    const notice = alertNotice(fired, version);
+    if (!notice || !push.on.has(userId)) return null;
+    if (dryRun) {
+      await log(userId, 'dry_run', fired.length, { version }, 'push_rate_alert');
+      return notice;
+    }
+    const devices = push.devices.get(userId) || [];
+    if (!push.vapid || !devices.length) return null;
+    try {
+      const r = await sendToDevices(supabase, push.vapid, devices, notice);
+      summary.push_sent = (summary.push_sent as number) + r.sent;
+      summary.push_failed = (summary.push_failed as number) + r.failed;
+      await log(userId, r.sent ? 'sent' : 'failed', fired.length, {
+        version,
+        ...(r.errors.length ? { error: r.errors.join(' | ').slice(0, 500) } : {}),
+      }, 'push_rate_alert');
+    } catch (err) {
+      console.error('push:', err instanceof Error ? err.message : String(err));
+    }
+    return notice;
+  };
 
   for (const e of plan.emails) {
     const l = await links(e.userId, e.fired.map((f) => f.alertId));
     const email = renderAlertEmail({ userName: e.name, version: e.version, fired: e.fired, appUrl: APP_URL, links: l });
     if (dryRun) {
       await log(e.userId, 'dry_run', e.fired.length, { version: e.version });
-      previews.push({ user_id: e.userId, version: e.version, subject: email.subject, alerts: e.fired.length });
+      const notice = await sendPush(e.userId, e.version, e.fired);
+      previews.push({ user_id: e.userId, version: e.version, subject: email.subject, alerts: e.fired.length, ...(notice ? { push: notice.title } : {}) });
       summary.sent = (summary.sent as number) + 1;
       continue;
     }
@@ -172,6 +231,7 @@ Deno.serve(async (req) => {
         if (upErr) console.error('mark above:', upErr.message);
       }
       summary.sent = (summary.sent as number) + 1;
+      await sendPush(e.userId, e.version, e.fired);
     } catch (err) {
       await log(e.userId, 'failed', e.fired.length, { version: e.version, error: err instanceof Error ? err.message : String(err) });
       summary.failed = (summary.failed as number) + 1;

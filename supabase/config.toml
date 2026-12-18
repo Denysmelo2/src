@@ -342,3 +342,9 @@ verify_jwt = false
 # service-role key, which the function checks itself (as daily-boost-digest).
 [functions.rate-alerts]
 verify_jwt = false
+
+# Push notifications (src 0070): pg_cron calls this at 08:05 London with
+# the service-role key (no JWT); "Send a test" on the site sends the
+# person's own JWT, which the function checks itself (auth.getUser).
+[functions.push-notify]
+verify_jwt = false
