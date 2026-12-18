@@ -268,80 +268,6 @@ export function SearchAutocomplete({
           aria-controls="search-suggestions"
         />
 
-        {showDropdown && (
-          <ul
-            id="search-suggestions"
-            role="listbox"
-            className="absolute top-full left-0 right-0 mt-2 bg-background border rounded-xl shadow-lg z-50 max-h-80 overflow-auto py-1"
-          >
-            {matches.map((store, i) => {
-              const rowClasses = cn(
-                'flex items-center gap-3 px-3 py-2.5 transition-colors w-full text-left',
-                i === highlighted ? 'bg-muted' : 'hover:bg-muted/60'
-              );
-              const rowInner = (
-                <>
-                  <StoreLogo store={store} size="sm" />
-                  <div className="flex-1 min-w-0">
-                    <div className="font-medium truncate flex items-center gap-2">
-                      <span className="truncate">{store.name}</span>
-                      {isStudent && <StudentBadge best={studentMap?.get(store.id)} />}
-                    </div>
-                    {hasNoOffers(store, live) && (
-                      <div className="text-xs text-muted-foreground">No offers yet</div>
-                    )}
-                    {(() => {
-                      // Sainsbury's has category=[gift-card, groceries] so the
-                      // dropdown was rendering "Gift-Card", which makes users
-                      // think the store is gift-cards-only. "gift-card" is a
-                      // product-type marker, not a real category — prefer any
-                      // real category (Groceries, Fashion, etc.) and fall back
-                      // to gift-card only when there's genuinely nothing else.
-                      const cats = Array.isArray(store.category) ? store.category : [];
-                      const primary = cats.find((c) => c !== 'gift-card') || cats[0];
-                      if (!primary) return null;
-                      return (
-                        <div className="text-xs text-muted-foreground capitalize truncate">
-                          {String(primary).replace(/-/g, ' ')}
-                        </div>
-                      );
-                    })()}
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
-                </>
-              );
-              return (
-                <li key={store.id} role="option" aria-selected={i === highlighted}>
-                  {pickMode ? (
-                    <button
-                      type="button"
-                      onMouseEnter={() => setHighlighted(i)}
-                      onMouseDown={(e) => {
-                        // Prevent the input from losing focus before we
-                        // process the pick, which would close the dropdown
-                        // before onClick fires reliably on mobile Safari.
-                        e.preventDefault();
-                      }}
-                      onClick={() => pickStore(store)}
-                      className={rowClasses}
-                    >
-                      {rowInner}
-                    </button>
-                  ) : (
-                    <Link
-                      to={storeHref(store.slug)}
-                      onMouseEnter={() => setHighlighted(i)}
-                      onClick={() => setOpen(false)}
-                      className={rowClasses}
-                    >
-                      {rowInner}
-                    </Link>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
       </div>
       {/* Inline £ amount input — rendered only when the parent wired
           up onAmountChange. Sits between the store field and the
@@ -376,6 +302,88 @@ export function SearchAutocomplete({
         <Search className="w-4 h-4 md:hidden" />
         <span className="hidden md:inline">Search</span>
       </Button>
+      {/* The list spans the whole form, not just the store field: on a
+          phone the £ field and the button sit beside it and left the
+          list ~55% of the screen (handover 18/12/2026 g). */}
+      {showDropdown && (
+        <ul
+          id="search-suggestions"
+          role="listbox"
+          className="absolute top-full left-0 right-0 mt-2 bg-background border rounded-xl shadow-lg z-50 max-h-[min(70vh,28rem)] overflow-auto py-1"
+        >
+          {matches.map((store, i) => {
+            const rowClasses = cn(
+              'flex items-center gap-3 px-3 py-3 min-h-[44px] transition-colors w-full text-left',
+              i === highlighted ? 'bg-muted' : 'hover:bg-muted/60'
+            );
+            const rowInner = (
+              <>
+                <StoreLogo store={store} size="md" />
+                <div className="flex-1 min-w-0">
+                  {/* The name never disappears: up to 2 lines. The student
+                      badge goes on the line below, with the category
+                      (handover 18/12/2026 g); before, it sat beside the
+                      name and squeezed it to nothing on a phone. */}
+                  <div className="font-medium leading-snug line-clamp-2 break-words">{store.name}</div>
+                  {(() => {
+                    const badge = isStudent ? studentMap?.get(store.id) : null;
+                    // Sainsbury's has category=[gift-card, groceries] so the
+                    // dropdown was rendering "Gift-Card", which makes users
+                    // think the store is gift-cards-only. "gift-card" is a
+                    // product-type marker, not a real category — prefer any
+                    // real category (Groceries, Fashion, etc.) and fall back
+                    // to gift-card only when there's genuinely nothing else.
+                    const cats = Array.isArray(store.category) ? store.category : [];
+                    const primary = cats.find((c) => c !== 'gift-card') || cats[0];
+                    const noOffers = hasNoOffers(store, live);
+                    if (!badge && !primary && !noOffers) return null;
+                    return (
+                      <div className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                        {badge && <StudentBadge best={badge} className="max-w-full truncate" />}
+                        {noOffers ? (
+                          <span className="shrink-0">No offers yet</span>
+                        ) : (
+                          primary && <span className="min-w-0 capitalize truncate">{String(primary).replace(/-/g, ' ')}</span>
+                        )}
+                      </div>
+                    );
+                  })()}
+                </div>
+                <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
+              </>
+            );
+            return (
+              <li key={store.id} role="option" aria-selected={i === highlighted}>
+                {pickMode ? (
+                  <button
+                    type="button"
+                    onMouseEnter={() => setHighlighted(i)}
+                    onMouseDown={(e) => {
+                      // Prevent the input from losing focus before we
+                      // process the pick, which would close the dropdown
+                      // before onClick fires reliably on mobile Safari.
+                      e.preventDefault();
+                    }}
+                    onClick={() => pickStore(store)}
+                    className={rowClasses}
+                  >
+                    {rowInner}
+                  </button>
+                ) : (
+                  <Link
+                    to={storeHref(store.slug)}
+                    onMouseEnter={() => setHighlighted(i)}
+                    onClick={() => setOpen(false)}
+                    className={rowClasses}
+                  >
+                    {rowInner}
+                  </Link>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </form>
   );
 }

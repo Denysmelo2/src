@@ -591,10 +591,10 @@ function HotDealCard({ deal }) {
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {deal.store ? (
-              <StoreLogo store={deal.store} size="sm" />
+              <StoreLogo store={deal.store} size="md" />
             ) : (
-              <div className="w-8 h-8 rounded-lg bg-secondary/10 text-secondary flex items-center justify-center shrink-0">
-                <Zap className="w-4 h-4" />
+              <div className="w-10 h-10 rounded-lg bg-secondary/10 text-secondary flex items-center justify-center shrink-0">
+                <Zap className="w-5 h-5" />
               </div>
             )}
             {deal.store?.name && (
@@ -685,7 +685,7 @@ function RecentBoostCard({ event }) {
       <CardHeader className="pb-2">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <StoreLogo store={store} size="sm" />
+            <StoreLogo store={store} size="md" />
             <div className="min-w-0">
               <div className="font-semibold text-sm truncate">
                 {store.name || 'Unknown store'}
@@ -792,7 +792,7 @@ function OrganicTopDealCard({ offer, isBest = false, behindText = null }) {
         )}
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <StoreLogo store={store} size="sm" />
+            <StoreLogo store={store} size="md" />
             <div className="min-w-0">
               <div className="font-semibold text-sm truncate flex items-center gap-2">
                 <span className="truncate">{store.name || 'Unknown store'}</span>
