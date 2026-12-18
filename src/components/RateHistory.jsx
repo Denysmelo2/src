@@ -27,17 +27,13 @@ import {
   sourceLabel,
   todayVsBest,
   daysBefore,
+  historyFootnote,
 } from '@/lib/rateHistory';
 
 // Categorical slots, defined in index.css for the light and dark themes
 // (validated with the dataviz palette check, 18/12/2026).
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)'];
 
-// Every rate change is recorded from December 2026 (rate_changes, 0065);
-// before that only boosts were.
-const FOOTNOTE =
-  'History starts on 1 June 2026. Until December 2026 only boosts were recorded, ' +
-  'so older lines can miss changes made outside a boost.';
 
 /** Every day from `from` to `to`, inclusive. */
 function dayList(from, to) {
@@ -182,7 +178,10 @@ function HistoryChart({ lines, days, colorOf, label, height = 160 }) {
 
 /** `routes`: today's strategies for this store (lib/strategies.js), best first. */
 export function RateHistory({ store, routes }) {
-  const { sources, today, loading, failed } = useStoreRateHistory(store?.id);
+  const { sources, today, firstPhotoDay, loading, failed } = useStoreRateHistory(store?.id);
+  // Every rate is photographed once a day since 0067; before the first
+  // photo only boosts were recorded.
+  const footnote = historyFootnote(firstPhotoDay);
   const [range, setRange] = useState('90d');
 
   const loaded = !loading && !failed;
@@ -220,7 +219,7 @@ export function RateHistory({ store, routes }) {
         <CardHeader className="pb-2">{title}</CardHeader>
         <CardContent className="space-y-2">
           <p className="text-sm">No rate changes recorded since June.</p>
-          <p className="text-xs text-muted-foreground">{FOOTNOTE}</p>
+          <p className="text-xs text-muted-foreground">{footnote}</p>
         </CardContent>
       </Card>
     );
@@ -334,7 +333,7 @@ export function RateHistory({ store, routes }) {
           </table>
         </details>
 
-        <p className="text-[11px] text-muted-foreground">{FOOTNOTE}</p>
+        <p className="text-[11px] text-muted-foreground">{footnote}</p>
       </CardContent>
     </Card>
   );

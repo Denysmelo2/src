@@ -1,5 +1,5 @@
-// Migrations 0064 (store_rate_history) and 0065 (rate_changes) on a real Postgres, with a few
-// made-up stores (handover 18/12/2026, "Testes").
+// Migrations 0064 (store_rate_history), 0065 (rate_changes) and 0067 (rate_snapshots) on a
+// real Postgres, with a few made-up stores (handovers 18/12/2026, "Testes", and 18/12/2026 (b)).
 //
 // Runs only when PG_TEST_URL points at a Postgres server where this user
 // may create databases, e.g.
@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 
 const BASE = process.env.PG_TEST_URL;
 const read = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), 'utf8');
-const MIGRATIONS = [read('0064_store_rate_history.sql'), read('0065_rate_changes.sql')];
+const MIGRATIONS = [read('0064_store_rate_history.sql'), read('0065_rate_changes.sql'), read('0067_rate_snapshots.sql')];
 const DB = `sg_rate_history_test_${process.pid}`;
 
 const urlFor = (db) => {
@@ -219,4 +219,72 @@ test('anon may not call it', { skip: !enabled && 'PG_TEST_URL not set' }, () => 
   assert.throws(() => sql('select count(*) from public.rate_changes;', { role: 'anon' }), /permission denied/);
   assert.throws(() => sql(`insert into public.rate_changes (store_id, offer_table, platform, new_rate) values ('${A}', 'cashback', 'x', 1);`, { role: 'authenticated' }), /permission denied/);
   assert.ok(Object.keys(history(A, 90, 'service_role')).length > 0);
+});
+
+// 0067: the daily photo. These run last: once a photo exists, every day
+// from the first photo on is read from the photos.
+const skip = !enabled && 'PG_TEST_URL not set';
+const snapsToday = () =>
+  sql(`select store_id, offer_table, platform, rate from public.rate_snapshots
+        where day = ${dayAgo(0)} order by store_id, offer_table, platform;`);
+
+test('snapshot_rates(): active offers read today, retired out; a second run the same day adds nothing', { skip }, () => {
+  const n1 = Number(sql('select public.snapshot_rates();', { role: 'service_role' })[0][0]);
+  const first = snapsToday();
+  assert.equal(first.length, n1);
+  // Store A: Quidco, JamDoughnut and Avios points; EverUp (read a week
+  // ago) and TopCashback (retired) are not in the photo.
+  assert.deepEqual(first.filter(([st]) => st === A).map((r) => r.slice(1)), [
+    ['cashback', 'quidco', '6'],
+    ['gift_card', 'jamdoughnut', '4'],
+    ['points', 'British Airways Avios', '8'],
+  ]);
+  // Run again, after a rate moved: same rows, the new rate.
+  sql(`update public.cashback_offers set rate = 6.5 where store_id = '${A}' and platform = 'quidco';`);
+  const n2 = Number(sql('select public.snapshot_rates();', { role: 'service_role' })[0][0]);
+  const second = snapsToday();
+  assert.equal(n2, n1);
+  assert.equal(second.length, first.length);
+  assert.deepEqual(second.find(([st, ot]) => st === A && ot === 'cashback'), [A, 'cashback', 'quidco', '6.5']);
+  // Older than 400 days: deleted by the same run.
+  sql(`insert into public.rate_snapshots (day, store_id, offer_table, platform, rate) values (${dayAgo(401)}, '${A}', 'cashback', 'quidco', 1);`);
+  sql('select public.snapshot_rates();', { role: 'service_role' });
+  assert.equal(sql(`select count(*) from public.rate_snapshots where day < ${dayAgo(400)};`)[0][0], '0');
+});
+
+test('only the service role takes the photo; signed-in users read it, anon does not', { skip }, () => {
+  assert.throws(() => sql('select public.snapshot_rates();', { role: 'authenticated' }), /permission denied/);
+  assert.throws(() => sql('select count(*) from public.rate_snapshots;', { role: 'anon' }), /permission denied/);
+  assert.throws(() => sql(`insert into public.rate_snapshots (day, store_id, offer_table, platform, rate) values (${dayAgo(1)}, '${A}', 'cashback', 'x', 1);`, { role: 'authenticated' }), /permission denied/);
+  assert.ok(Number(sql('select count(*) from public.rate_snapshots;', { role: 'authenticated' })[0][0]) > 0);
+});
+
+test('the history from the photos: a photo beats an event on its day; 3 days of carry, then the line stops', { skip }, () => {
+  // Boots-like: Quidco at 6% all along; the boost ended 17 days ago and
+  // its event said 1.5% (the bug of 18/12). Photos 10 and 5 days ago,
+  // with a stray event on each of those days.
+  const E = '00000000-0000-0000-0000-00000000000e';
+  sql(`set session_replication_role = replica;
+       insert into public.cashback_offers (store_id, platform, rate, is_active, last_verified_at) values ('${E}', 'quidco', 6, true, now());
+       insert into public.booster_events (store_id, platform, offer_table, event, old_rate, new_rate, detected_at) values
+         ('${E}', 'quidco', 'cashback', 'left_boost', 10, 1.5, ${at(17)}),
+         ('${E}', 'quidco', 'cashback', 'left_boost', 8, 1.5, ${at(10, '09:00')}),
+         ('${E}', 'quidco', 'cashback', 'entered_boost', 1.5, 9, ${at(5, '09:00')});
+       set session_replication_role = origin;
+       delete from public.rate_snapshots where day = ${dayAgo(0)} and store_id = '${E}';
+       insert into public.rate_snapshots (day, store_id, offer_table, platform, rate) values
+         (${dayAgo(10)}, '${E}', 'cashback', 'quidco', 6),
+         (${dayAgo(5)}, '${E}', 'cashback', 'quidco', 6);`);
+  const q = new Map(history(E, 30)['cashback|quidco'].map((p) => [p.day, p]));
+  // Before the first photo (10 days ago, the earliest in the table): events.
+  assert.equal(q.get(dayStr(11)).rate, 1.5);
+  // The photo wins over the event of the same day.
+  assert.equal(q.get(dayStr(10)).rate, 6);
+  for (const d of [9, 8, 7]) assert.equal(q.get(dayStr(d)).rate, 6, `day ${d}`);
+  assert.equal(q.has(dayStr(6)), false); // 4 days after the last photo: no line
+  assert.equal(q.get(dayStr(5)).rate, 6);
+  assert.equal(q.get(dayStr(5)).boosts, 1); // boosts still from booster_events
+  for (const d of [4, 3, 2]) assert.equal(q.get(dayStr(d)).rate, 6, `day ${d}`);
+  assert.equal(q.has(dayStr(1)), false);
+  assert.equal(q.get(dayStr(0)).rate, 6); // today: the live offer
 });
