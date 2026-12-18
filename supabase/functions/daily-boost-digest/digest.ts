@@ -236,13 +236,21 @@ export type PayingRow = CashbackRow & { store_id?: string; store_name?: string |
 /**
  * Paying the most today: the stores with the highest cashback rate on the
  * site (bestCashback of each store), at most `max`. `skipStoreIds`: stores
- * already in "Boosted today". Same shape as a favourite; `headline` is the
- * rate the free email shows.
+ * already in "Boosted today". `onlyStoreIds`, when given: the everyday
+ * stores (a gift card on sale, featured or someone's favourite), so a VPN
+ * or an airport car park paying 70% stays out. Same shape as a favourite;
+ * `headline` is the rate the free email shows.
  */
-export function payingMost(rows: PayingRow[], skipStoreIds: Set<string> = new Set(), max = 5): FavouriteItem[] {
+export function payingMost(
+  rows: PayingRow[],
+  skipStoreIds: Set<string> = new Set(),
+  max = 5,
+  onlyStoreIds: Set<string> | null = null
+): FavouriteItem[] {
   const byStore = new Map<string, PayingRow[]>();
   for (const r of rows || []) {
     if (!r.store_id || skipStoreIds.has(r.store_id) || retired(r.platform) || n(r.rate) == null) continue;
+    if (onlyStoreIds && !onlyStoreIds.has(r.store_id)) continue;
     if (!byStore.has(r.store_id)) byStore.set(r.store_id, []);
     byStore.get(r.store_id)!.push(r);
   }
