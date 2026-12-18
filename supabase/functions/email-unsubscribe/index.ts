@@ -8,6 +8,9 @@
 //     confirmation and POSTs here when the button is pressed. A GET only
 //     says what a POST would do: link scanners open links, and must not
 //     switch anything off.
+// Since 0066, s=all also turns the master switch (daily_email_enabled)
+// off; s=favourites (older emails only) turns it off when the student
+// section is off too.
 // The token (../_shared/emailToken.ts) is an HMAC of user id and section
 // with EMAIL_UNSUBSCRIBE_SECRET; it can only switch emails OFF.
 //
@@ -66,5 +69,17 @@ Deno.serve(async (req) => {
     .from('user_notification_prefs')
     .upsert({ user_id: u.toLowerCase(), ...prefsOff(s), updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
   if (error) return json(req, 500, { ok: false, error: 'Could not save. Please try again, or email support@snapgain.uk.' });
+  if (s === 'favourites') {
+    // A link from an email sent before 0066 ("Turn off favourites emails",
+    // or the free email's "Turn off these emails"): with the student
+    // section off as well, nothing is left, so the email stops, as it
+    // would have then.
+    const { error: e2 } = await supabase
+      .from('user_notification_prefs')
+      .update({ daily_email_enabled: false })
+      .eq('user_id', u.toLowerCase())
+      .eq('student_email_enabled', false);
+    if (e2) return json(req, 500, { ok: false, error: 'Could not save. Please try again, or email support@snapgain.uk.' });
+  }
   return json(req, 200, { ok: true, section: s, what: WHAT[s], done: true });
 });

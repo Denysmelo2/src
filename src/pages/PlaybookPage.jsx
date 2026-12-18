@@ -8,9 +8,9 @@
  * load. Filter chips up top jump straight to a category.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, BookOpen, Filter, GraduationCap, ArrowRight } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
@@ -35,6 +35,15 @@ const CATEGORY_ORDER = [
 function PlaybookPage() {
   const { strategies, loading } = useCuratedPlaybook();
   const [activeCategory, setActiveCategory] = useState('all');
+  // /playbook#<slug> (the daily email's "Strategy to try"): that strategy
+  // opens and scrolls into view once the list has loaded.
+  const { hash } = useLocation();
+  const target = decodeURIComponent((hash || '').slice(1));
+  useEffect(() => {
+    if (loading || !target) return;
+    const el = document.getElementById(target);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [loading, target]);
 
   const groups = useMemo(() => {
     const byCat = new Map();
@@ -168,12 +177,13 @@ function PlaybookPage() {
               </h2>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {group.items.map((s) => (
-                  <CuratedStrategyCard
-                    key={s.id}
-                    strategy={s}
-                    defaultOpen={false}
-                    compact
-                  />
+                  <div key={s.id} id={s.slug || undefined} className="scroll-mt-24">
+                    <CuratedStrategyCard
+                      strategy={s}
+                      defaultOpen={Boolean(target) && s.slug === target}
+                      compact
+                    />
+                  </div>
                 ))}
               </div>
             </section>

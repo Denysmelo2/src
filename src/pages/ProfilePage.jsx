@@ -33,6 +33,8 @@ import { Label } from '@/components/ui/label';
 import { PillMultiSelect } from '@/components/PillMultiSelect';
 import { useStores, useMilesPrograms, usePlatforms } from '@/hooks/useCatalog';
 import { useUserWallet, useUserFavourites } from '@/hooks/useUserState';
+import { useEmailPrefs } from '@/hooks/useEmailPrefs';
+import { choicePatch, emailChoice } from '@/lib/emailPrefs';
 import {
   loadUserPrefs,
   saveUserPrefs,
@@ -58,6 +60,16 @@ function ProfilePage() {
   // ─── Wallet (cards + miles + cashback) and favourites ───────────
   const wallet = useUserWallet();
   const favourites = useUserFavourites();
+  // "Email me only about these stores" (handover 17/12/2026 (b), item 2).
+  const emailPrefs = useEmailPrefs();
+  const onlyFavouritesEmail = async () => {
+    const error = await emailPrefs.save(choicePatch('favourites'));
+    toast(
+      error
+        ? { title: "Couldn't save preference", description: error.message, variant: 'destructive' }
+        : { title: 'Done: the daily email is now only about your favourite stores.', description: 'Change it any time in Settings.' }
+    );
+  };
 
   // ─── Personal preferences (localStorage + Supabase) ─────────────
   const [prefs, setPrefs] = useState(null);
@@ -575,14 +587,30 @@ function ProfilePage() {
               <CountBadge n={selectedStoreIds.size} />
             </CardTitle>
             <CardDescription>{t('profile.favoriteStoresDesc')}</CardDescription>
-            {/* Boosts are e-mailed for these stores only (owner, 21/11/2026, D2). */}
-            <Link
-              to="/settings#boost-email"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline pt-1"
-            >
-              <Bell className="w-3.5 h-3.5" />
-              Get an email when these get a boost
-            </Link>
+            {/* The daily email: everything by default, or only these stores
+                (handover 17/12/2026 (b), item 2). */}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+              {selectedStoreIds.size > 0 && emailChoice(emailPrefs.prefs) !== 'favourites' && (
+                <button
+                  type="button"
+                  onClick={onlyFavouritesEmail}
+                  disabled={emailPrefs.loading}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline disabled:opacity-50"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  Email me only about these stores
+                </button>
+              )}
+              {emailChoice(emailPrefs.prefs) === 'favourites' && (
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  <Bell className="w-3.5 h-3.5" />
+                  Your daily email is only about these stores.
+                </span>
+              )}
+              <Link to="/settings#daily-email" className="text-xs font-semibold text-primary hover:underline">
+                Daily email settings
+              </Link>
+            </div>
           </CardHeader>
           <CardContent>
             <PillMultiSelect
