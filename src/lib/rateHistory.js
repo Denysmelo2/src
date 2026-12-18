@@ -75,6 +75,19 @@ export function formatRate(rate, src) {
   return `${trim(rate)}%`;
 }
 
+/**
+ * The note under the chart. Since 0067 every rate is photographed once a
+ * day; before the first photo only boosts were recorded (booster_events).
+ * `firstPhotoDay`: the earliest day in rate_snapshots, or null before the
+ * first photo.
+ */
+export function historyFootnote(firstPhotoDay) {
+  const when = firstPhotoDay
+    ? `Before ${new Date(`${toDay(firstPhotoDay)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`
+    : 'Until December 2026';
+  return `History starts on 1 June 2026. ${when} only boosts were recorded, so older lines can miss changes made outside a boost.`;
+}
+
 /** "28 Nov". */
 export function formatDay(day) {
   return new Date(`${toDay(day)}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });

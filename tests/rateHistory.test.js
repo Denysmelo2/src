@@ -21,6 +21,7 @@ const {
   rangeStart,
   daysBefore,
   daysSinceStart,
+  historyFootnote,
 } = await import('../src/lib/rateHistory.js');
 
 const TODAY = '2026-12-18';
@@ -174,4 +175,15 @@ test('periods: 90 days and since June', () => {
   const s = groupSeries(series('quidco', 201, () => 5));
   assert.equal(sliceFrom(s, rangeStart('90d', TODAY))[0].points.length, 90);
   assert.equal(sliceFrom(s, '2027-01-01').length, 0);
+});
+
+test('the note under the chart names the first day of the daily photo', () => {
+  assert.equal(
+    historyFootnote('2026-12-19'),
+    'History starts on 1 June 2026. Before 19 December 2026 only boosts were recorded, so older lines can miss changes made outside a boost.'
+  );
+  assert.equal(
+    historyFootnote(null),
+    'History starts on 1 June 2026. Until December 2026 only boosts were recorded, so older lines can miss changes made outside a boost.'
+  );
 });
