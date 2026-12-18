@@ -403,8 +403,8 @@ function StepStores({ onNext, onBack, onSkip }) {
             className="mt-0.5"
           />
           <span>
-            Send me a daily email with offers from my favourite stores
-            {student ? ' and my student discounts' : ''}. Untick this if you don&rsquo;t want it. You can
+            Send me a daily email with my favourite stores, today&rsquo;s boosts and top rates, and tips
+            {student ? ', and my student discounts' : ''}. Untick this if you don&rsquo;t want it. You can
             also turn it off in one click from any email, or in Settings.
           </span>
         </label>

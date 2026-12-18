@@ -1,27 +1,28 @@
-// The daily email (handover 11/12/2026 (c); owner, 11/12, 13:17): one
-// email a day, two sections, each with its own switch.
-//   * Your favourite stores: boosts of the last 24 hours first, then every
-//     other favourite, each with today's best cashback rate and best
-//     gift-card discount (with the platform). No stacks: only the best
-//     rate of each kind, so Rakuten or NX can never be paired with a gift
-//     card here. A button opens the store page.
-//   * Student discounts (is_student only): the student offer of each
-//     favourite, then up to 10 student offers new or higher since the last
-//     email. The offer as the platform shows it (title, where, until
-//     when), no link, no code, no maths.
-// Since 17/12 (handover 17/12 part A) everyone with the email on gets one
-// every day, in one of three versions:
-//   * 'favourites': a subscriber's email above;
-//   * 'top': a subscriber with nothing to say about their favourites (or
-//     none) gets today's top boosts on the whole site;
-//   * 'free': not a subscriber. Nothing the site hides from them is shown:
-//     the site shows them no rate, no platform and no route (the store
-//     pages are for subscribers, trials and admins). So the free email
-//     only names the stores that got a boost (their favourites, or else
-//     today's top boosts), with the button to start the free trial.
+// The daily email. One email a day to everyone with it on (src 0066: the
+// master switch daily_email_enabled; on unless the person said no).
+//
+// Versions (owner's rules of 17/12/2026, 11:01; handover
+// docs/HANDOVER_CLAUDE_CODE_2026-12-17b-email-conteudo-geral.md):
+//   * 'general' (the default, scope 'all'), in this order:
+//       1. Your stores: favourites with news (boosts of the last 24 hours
+//          first, then today's best cashback and gift-card rate of each, no
+//          stacks: only the best rate of each kind);
+//       2. Boosted today: today's top boosts on the whole site;
+//       3. Paying the most today: the 5 stores with the highest cashback;
+//       4. Strategy to try: one playbook strategy a day, in rotation;
+//       5. Getting started tip: one a day, counted from the sign-up day;
+//       6. Student discounts (students only, switch of its own): each
+//          favourite's student offer, then up to 10 offers new or higher
+//          since the last email. As the platform shows it: no link, no
+//          code, no maths.
+//   * 'favourites' (scope 'favourites', chosen in Settings or /alerts):
+//     sections 1 and 6 only. With no favourite to show, the general email.
+//   * 'free' (not a subscriber, trial or admin): the general email without
+//     what the site keeps for subscribers. Stores show their name and rate
+//     only: no platform, no route, no gift card; the button goes to the
+//     free trial. The strategy shows its name and when it is worth it (the
+//     steps are on the site); the tip is in full; no student section.
 // An email is skipped only when there is nothing at all to say.
-// Top boosts and the free email follow the favourites switch: someone who
-// kept only the student section gets neither.
 //
 // Pure: tests/dailyEmail.test.js runs this file under plain Node.
 
@@ -62,7 +63,7 @@ export function esc(s: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
-export type CashbackRow = { platform: string; rate: unknown; rate_breakdown?: Array<{ rate: unknown }> | null };
+export type CashbackRow = { platform: string; rate: unknown; rate_breakdown?: Array<{ rate: unknown }> | null; conditions?: string | null };
 export type GiftRow = { platform: string; discount_pct: unknown };
 export type StudentRow = {
   store_id?: string;
@@ -79,8 +80,9 @@ export type StudentRow = {
 };
 export type BoostRow = { platform: string; offer_table?: string; event: string; old_rate: unknown; new_rate: unknown };
 
-/** The best cashback today: highest top rate; its range when it has tiers.
- *  A store in NX's network with no NX row gets NX's 10% (as on the site). */
+/** The best cashback today: highest top rate; its range when it has tiers,
+ *  "up to" when the platform says so (conditions 'Up to'). A store in NX's
+ *  network with no NX row gets NX's 10% (as on the site). */
 export function bestCashback(rows: CashbackRow[], inNxNetwork = false) {
   const list = (rows || []).filter((r) => !retired(r.platform) && n(r.rate) != null);
   if (inNxNetwork && !list.some((r) => String(r.platform).toLowerCase() === 'nx rewards')) {
@@ -91,7 +93,8 @@ export function bestCashback(rows: CashbackRow[], inNxNetwork = false) {
   const tiers = (top.rate_breakdown || []).map((t) => n(t?.rate)).filter((x): x is number => x != null);
   const low = tiers.length > 1 ? Math.min(...tiers) : null;
   const rate = n(top.rate)!;
-  return { platform: platformLabel(top.platform), rate, text: low != null && low < rate ? `${pct(low)}–${pct(rate)}` : pct(rate) };
+  const text = low != null && low < rate ? `${pct(low)}–${pct(rate)}` : /^\s*up to/i.test(String(top.conditions || '')) ? `up to ${pct(rate)}` : pct(rate);
+  return { platform: platformLabel(top.platform), rate, text };
 }
 
 /** The best gift-card discount today. */
@@ -178,6 +181,9 @@ export type FavouriteItem = {
   cashback: ReturnType<typeof bestCashback>;
   giftCard: ReturnType<typeof bestGiftCard>;
   student: ReturnType<typeof studentForEmail> | null;
+  /** The rate the free email shows (no platform): set by topBoosts and
+   *  payingMost; for a favourite, its best cashback. Never a gift card. */
+  headline?: string | null;
 };
 
 /** Favourites in the email's order: boosted first, then by name. Stores
@@ -195,10 +201,11 @@ export type TopBoostRow = BoostRow & { store_id?: string; store_name?: string | 
  * lines, the highest new rate first (percentages before Avios per £, which
  * are not comparable), at most `max` stores. Retired platforms and boosts
  * without a rate are left out. Same shape as a favourite, so it renders
- * the same way.
+ * the same way. `headline`: the highest cashback rate, or else Avios per
+ * £1; gift-card boosts never make it (the free email shows no gift card).
  */
 export function topBoosts(rows: TopBoostRow[], max = 10): FavouriteItem[] {
-  const byStore = new Map<string, { item: FavouriteItem; pct: number; points: number }>();
+  const byStore = new Map<string, { item: FavouriteItem; pct: number; points: number; cash: number }>();
   for (const r of rows || []) {
     if (!r.store_id || retired(r.platform)) continue;
     const v = n(r.new_rate);
@@ -208,6 +215,7 @@ export function topBoosts(rows: TopBoostRow[], max = 10): FavouriteItem[] {
         item: { storeId: r.store_id, storeName: r.store_name || 'Store', storeSlug: r.store_slug || null, boosts: [], cashback: null, giftCard: null, student: null },
         pct: 0,
         points: 0,
+        cash: 0,
       });
     }
     const s = byStore.get(r.store_id)!;
@@ -215,53 +223,153 @@ export function topBoosts(rows: TopBoostRow[], max = 10): FavouriteItem[] {
     if (!s.item.boosts.includes(line)) s.item.boosts.push(line);
     if (r.offer_table === 'points') s.points = Math.max(s.points, v);
     else s.pct = Math.max(s.pct, v);
+    if (r.offer_table === 'cashback') s.cash = Math.max(s.cash, v);
   }
   return [...byStore.values()]
     .sort((a, b) => b.pct - a.pct || b.points - a.points || a.item.storeName.localeCompare(b.item.storeName))
     .slice(0, Math.max(0, max))
-    .map((s) => s.item);
+    .map((s) => ({ ...s.item, headline: s.cash ? pct(s.cash) : s.points ? `${round2(s.points)} Avios per £1` : null }));
 }
 
-export type Recipient = { favourites_on: boolean; student_on: boolean; is_student: boolean; can_see_pro: boolean };
-export type EmailVersion = 'favourites' | 'top' | 'free';
-/** The free email names stores only: no rate, no platform, no link. */
-export type FreeStore = { storeName: string };
+export type PayingRow = CashbackRow & { store_id?: string; store_name?: string | null; store_slug?: string | null };
 
-/** What goes in today's email, or why nothing is sent. `top`: today's
- *  top boosts on the whole site (topBoosts). */
-export function planEmail(r: Recipient, favourites: FavouriteItem[], news: ReturnType<typeof studentNews>, top: FavouriteItem[] = []) {
-  const empty = { favourites: [] as FavouriteItem[], studentFavourites: [] as FavouriteItem[], studentNews: [] as ReturnType<typeof studentNews>, top: [] as FavouriteItem[], free: [] as FreeStore[], freeFromFavourites: false };
-  if (!r.can_see_pro) {
-    // Their only Pro-free content is the favourites switch's: student
-    // offers are shown on the store pages, which they cannot open.
-    if (!r.favourites_on) return { skip: 'skipped_not_premium' as const, version: null, ...empty };
-    const boosted = orderFavourites((favourites || []).filter((f) => f.boosts.length), false);
-    const list = boosted.length ? boosted : top || [];
-    if (!list.length) return { skip: 'skipped_empty' as const, version: null, ...empty };
-    return {
-      skip: null,
-      version: 'free' as EmailVersion,
-      ...empty,
-      free: list.map((f) => ({ storeName: f.storeName })),
-      freeFromFavourites: boosted.length > 0,
-    };
+/**
+ * Paying the most today: the stores with the highest cashback rate on the
+ * site (bestCashback of each store), at most `max`. `skipStoreIds`: stores
+ * already in "Boosted today". Same shape as a favourite; `headline` is the
+ * rate the free email shows.
+ */
+export function payingMost(rows: PayingRow[], skipStoreIds: Set<string> = new Set(), max = 5): FavouriteItem[] {
+  const byStore = new Map<string, PayingRow[]>();
+  for (const r of rows || []) {
+    if (!r.store_id || skipStoreIds.has(r.store_id) || retired(r.platform) || n(r.rate) == null) continue;
+    if (!byStore.has(r.store_id)) byStore.set(r.store_id, []);
+    byStore.get(r.store_id)!.push(r);
   }
+  return [...byStore.entries()]
+    .map(([id, list]) => ({ id, first: list[0], cb: bestCashback(list)! }))
+    .filter((x) => x.cb)
+    .sort((a, b) => b.cb.rate - a.cb.rate || String(a.first.store_name || '').localeCompare(String(b.first.store_name || '')))
+    .slice(0, Math.max(0, max))
+    .map((x) => ({
+      storeId: x.id,
+      storeName: x.first.store_name || 'Store',
+      storeSlug: x.first.store_slug || null,
+      boosts: [],
+      cashback: x.cb,
+      giftCard: null,
+      student: null,
+      headline: x.cb.text,
+    }));
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Days since 1970-01-01 on the London calendar (NaN for a bad date). */
+export function londonDay(t: Date | string | number): number {
+  const d = new Date(t);
+  if (!Number.isFinite(d.getTime())) return NaN;
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value])
+  );
+  return Math.round(Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)) / DAY_MS);
+}
+
+/** The first sentence of a text, cut at a word near `max` characters. */
+export function firstSentence(text: unknown, max = 220): string {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const m = t.match(/^(.+?[.!?])(?=\s|$)/);
+  const s = m ? m[1] : t;
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : cut.length).replace(/[\s,;:–—-]+$/, '')}…`;
+}
+
+export type StrategyRow = { slug: string; title: string; description?: string | null; hero_return_label?: string | null };
+export type Strategy = { slug: string; title: string; when: string; label: string | null };
+
+/** One playbook strategy a day, in rotation (rows in the playbook's order),
+ *  the same for everyone on a given London day. */
+export function strategyOfDay(rows: StrategyRow[], now: Date | string | number = new Date()): Strategy | null {
+  const list = (rows || []).filter((r) => r && r.slug && r.title);
+  if (!list.length) return null;
+  const day = londonDay(now);
+  const i = Number.isFinite(day) ? ((day % list.length) + list.length) % list.length : 0;
+  const r = list[i];
+  return { slug: r.slug, title: r.title, when: firstSentence(r.description), label: String(r.hero_return_label || '').trim() || null };
+}
+
+export type Tip = { day: number; title: string; body: string; link: string | null };
+
+/** The tip of the day: tip 1 on the day the account was made, then one a
+ *  day in order; after the last one, back to the first. */
+export function tipOfDay(tips: Tip[], signedUpAt: string | null | undefined, now: Date | string | number = new Date()): Tip | null {
+  const list = (tips || []).filter((t) => t && t.title && t.body).sort((a, b) => a.day - b.day);
+  if (!list.length) return null;
+  const since = signedUpAt ? londonDay(now) - londonDay(signedUpAt) : 0;
+  const k = Number.isFinite(since) && since > 0 ? since : 0;
+  return list[k % list.length];
+}
+
+export type Recipient = { favourites_on: boolean; student_on: boolean; is_student: boolean; can_see_pro: boolean; scope?: string | null };
+export type EmailVersion = 'favourites' | 'general' | 'free';
+/** What every general email has today, read once per run. */
+export type Extras = { top?: FavouriteItem[]; paying?: FavouriteItem[]; strategy?: Strategy | null; tip?: Tip | null };
+
+/** What goes in today's email, or why nothing is sent. */
+export function planEmail(r: Recipient, favourites: FavouriteItem[], news: ReturnType<typeof studentNews>, extras: Extras = {}) {
+  const top = extras.top || [];
+  const paying = extras.paying || [];
+  const strategy = extras.strategy || null;
+  const tip = extras.tip || null;
+  const empty = {
+    favourites: [] as FavouriteItem[],
+    studentFavourites: [] as FavouriteItem[],
+    studentNews: [] as ReturnType<typeof studentNews>,
+    top: [] as FavouriteItem[],
+    paying: [] as FavouriteItem[],
+    strategy: null as Strategy | null,
+    tip: null as Tip | null,
+  };
+  const onlyFavourites = r.scope === 'favourites';
+  const nothing = (p: typeof empty) =>
+    !p.favourites.length && !p.studentFavourites.length && !p.studentNews.length && !p.top.length && !p.paying.length && !p.strategy && !p.tip;
+
+  if (!r.can_see_pro) {
+    // No student section: the student offers are on the store pages,
+    // which are for subscribers. Stores show a rate, never a gift card.
+    const favs = r.favourites_on
+      ? orderFavourites(favourites, false)
+          .map((f) => ({ ...f, headline: f.cashback ? f.cashback.text : null }))
+          .filter((f) => f.headline || f.boosts.length)
+      : [];
+    const p =
+      onlyFavourites && favs.length
+        ? { ...empty, favourites: favs }
+        : { ...empty, favourites: favs, top: top.filter((t) => t.headline), paying: paying.filter((t) => t.headline), strategy, tip };
+    if (nothing(p)) return { skip: 'skipped_empty' as const, version: null, ...empty };
+    return { skip: null, version: 'free' as EmailVersion, ...p };
+  }
+
   const studentOn = r.student_on === true && r.is_student === true;
   const favs = r.favourites_on ? orderFavourites(favourites, false) : [];
-  const studentFavs = studentOn ? (favourites || []).filter((f) => f.student) : [];
-  const studentNew = studentOn ? news : [];
-  if (favs.length || studentFavs.length || studentNew.length) {
-    return { skip: null, version: 'favourites' as EmailVersion, ...empty, favourites: favs, studentFavourites: studentFavs, studentNews: studentNew };
+  const studentFavourites = studentOn ? (favourites || []).filter((f) => f.student) : [];
+  const studentNew = studentOn ? news || [] : [];
+  // "Only my favourite stores" holds while there is a favourite to show;
+  // without one, the general email (owner's rule 4).
+  if (onlyFavourites && favs.length) {
+    return { skip: null, version: 'favourites' as EmailVersion, ...empty, favourites: favs, studentFavourites, studentNews: studentNew };
   }
-  if (r.favourites_on && (top || []).length) return { skip: null, version: 'top' as EmailVersion, ...empty, top };
-  return { skip: 'skipped_empty' as const, version: null, ...empty };
+  const p = { ...empty, favourites: favs, studentFavourites, studentNews: studentNew, top, paying, strategy, tip };
+  if (nothing(p)) return { skip: 'skipped_empty' as const, version: null, ...empty };
+  return { skip: null, version: 'general' as EmailVersion, ...p };
 }
 
 const PURPLE = '#7c3aed';
 
 /** The email. `links`: the switch-off links (signed, no sign-in needed)
- *  and Settings. `version` (planEmail) picks what it says; without it the
- *  favourites email is rendered. */
+ *  and Settings. `version` (planEmail) picks what it says. */
 export function renderDailyEmail(opts: {
   userName: string | null;
   version?: EmailVersion | null;
@@ -269,113 +377,141 @@ export function renderDailyEmail(opts: {
   studentFavourites?: FavouriteItem[];
   studentNews?: ReturnType<typeof studentNews>;
   top?: FavouriteItem[];
-  free?: FreeStore[];
-  freeFromFavourites?: boolean;
+  paying?: FavouriteItem[];
+  strategy?: Strategy | null;
+  tip?: Tip | null;
   appUrl: string;
-  links: { favourites: string; student: string; all: string; settings: string };
+  links: { all: string; student: string; settings: string; favourites?: string };
 }) {
   const { userName, appUrl, links } = opts;
-  const version: EmailVersion = opts.version || 'favourites';
-  const top = version === 'top' ? opts.top || [] : [];
-  const free = version === 'free' ? opts.free || [] : [];
-  // The free email carries nothing else, whatever is passed in.
-  const favourites = version === 'favourites' ? opts.favourites || [] : [];
-  const studentFavourites = version === 'favourites' ? opts.studentFavourites || [] : [];
-  const news = version === 'favourites' ? opts.studentNews || [] : [];
+  const version: EmailVersion = opts.version || 'general';
+  const free = version === 'free';
+  const general = version !== 'favourites';
+  const favourites = opts.favourites || [];
+  // Student offers are Pro content; the favourites version has no site-wide sections.
+  const studentFavourites = free ? [] : opts.studentFavourites || [];
+  const news = free ? [] : opts.studentNews || [];
+  const top = general ? opts.top || [] : [];
+  const paying = general ? opts.paying || [] : [];
+  const strategy = general ? opts.strategy || null : null;
+  const tip = general ? opts.tip || null : null;
+  const hasStudent = studentFavourites.length + news.length > 0;
+
   const hi = `Hi${userName ? ` ${esc(userName)}` : ''}`;
   const hiText = `Hi${userName ? ' ' + userName : ''}`;
-  const stores = (k: number) => (k === 1 ? '1 store' : `${k} stores`);
+  const pricing = `${appUrl}/pricing`;
+  const storeUrl = (slug: string | null, name: string) => (slug ? `${appUrl}/store/${slug}` : `${appUrl}/search?q=${encodeURIComponent(name)}`);
+  const pageUrl = (link: string | null) => (link && link.startsWith('/') ? `${appUrl}${link}` : null);
+  const strategyUrl = (s: Strategy) => (free ? pricing : `${appUrl}/playbook#${encodeURIComponent(s.slug)}`);
+  const andMore = (list: FavouriteItem[]) => (list.length > 1 ? ` and ${list.length - 1} more` : '');
+  /** The free email's rate: "12% cashback", "8 Avios per £1". */
+  const rateText = (h: string) => (/avios/i.test(h) ? h : `${h} cashback`);
 
   const boosted = favourites.filter((f) => f.boosts.length).length;
-  const hasStudent = studentFavourites.length + news.length > 0;
   const subject =
-    version === 'free'
-      ? opts.freeFromFavourites
-        ? `${free.length} of your favourite stores got a boost today`
-        : `Today's top boosts: ${stores(free.length)}`
-      : version === 'top'
-      ? `Today's top boosts: ${stores(top.length)}`
-      : boosted
-      ? `${boosted} of your stores got a boost — today's offers`
+    boosted
+      ? free
+        ? `${boosted} of your favourite stores got a boost today`
+        : `${boosted} of your stores got a boost — today's offers`
+      : version === 'favourites'
+      ? favourites.length
+        ? `Today's offers on your ${favourites.length === 1 ? 'favourite store' : `${favourites.length} favourite stores`}`
+        : `Today's student discounts`
+      : top.length
+      ? `Boosted today: ${top[0].storeName}${andMore(top)}`
+      : paying.length
+      ? `Paying the most today: ${paying[0].storeName}${andMore(paying)}`
       : favourites.length
-      ? `Today's offers on your ${favourites.length === 1 ? 'favourite store' : `${favourites.length} favourite stores`}`
+      ? `Today's rates on your favourite stores`
+      : tip
+      ? `Today's tip: ${tip.title}`
+      : strategy
+      ? `Strategy to try: ${strategy.title}`
       : `Today's student discounts`;
-  const intro =
-    version === 'free'
-      ? `${hi}, ${opts.freeFromFavourites ? 'these favourite stores of yours' : 'these stores'} got a boost in the last 24 hours. Start your free trial or upgrade to see the rate, the platform and the best route for each store.`
-      : version === 'top'
-      ? `${hi}, here are the biggest boosts on SnapGain in the last 24 hours. Rates change every day: open the store page for the best route before you buy.`
-      : `${hi}, here are today's offers. Rates change every day: open the store page for the best route before you buy.`;
-  const storeUrl = (slug: string | null, name: string) => (slug ? `${appUrl}/store/${slug}` : `${appUrl}/search?q=${encodeURIComponent(name)}`);
+  const intro = free
+    ? `${hi}, here's what's worth knowing on SnapGain today. Start your free trial to see the platform and the best route for each store.`
+    : `${hi}, here's what's worth knowing on SnapGain today. Rates change every day: open the store page for the best route before you buy.`;
 
+  const row = (inner: string) => `<tr><td style="padding:12px 16px;border-bottom:1px solid #eee;">${inner}</td></tr>`;
+  const link = (href: string, label: string) => `<a href="${esc(href)}" style="font-size:13px;color:${PURPLE};">${label}</a>`;
+  const BOOSTED = '<span style="font-size:11px;color:#0f7a3a;font-weight:600;"> BOOSTED TODAY</span>';
+
+  // A subscriber's store: its boosts, best cashback and gift card, with the platform.
   const storeRows = (list: FavouriteItem[]) =>
     list
-      .map((f) => {
-        const lines = [
+      .map((f) =>
+        row(`<a href="${esc(storeUrl(f.storeSlug, f.storeName))}" style="color:${PURPLE};text-decoration:none;font-weight:600;font-size:16px;">${esc(f.storeName)}</a>${[
           ...f.boosts.map((b) => `<div style="font-size:14px;color:#0f7a3a;line-height:20px;">Boost: ${esc(b)}</div>`),
           f.cashback ? `<div style="font-size:14px;color:#555;line-height:20px;">Best cashback: <strong>${esc(f.cashback.text)}</strong> on ${esc(f.cashback.platform)}</div>` : '',
           f.giftCard ? `<div style="font-size:14px;color:#555;line-height:20px;">Best gift card: <strong>${esc(f.giftCard.text)} off</strong> on ${esc(f.giftCard.platform)}</div>` : '',
-        ].join('');
-        return `<tr><td style="padding:12px 16px;border-bottom:1px solid #eee;">
-        <a href="${esc(storeUrl(f.storeSlug, f.storeName))}" style="color:${PURPLE};text-decoration:none;font-weight:600;font-size:16px;">${esc(f.storeName)}</a>${lines}
-        <div style="margin-top:6px;"><a href="${esc(storeUrl(f.storeSlug, f.storeName))}" style="font-size:13px;color:${PURPLE};">See the best route →</a></div>
-      </td></tr>`;
-      })
+        ].join('')}
+        <div style="margin-top:6px;">${link(storeUrl(f.storeSlug, f.storeName), 'See the best route →')}</div>`)
+      )
       .join('');
-  // Store names only: the store pages are locked for them.
-  const freeRows = free
-    .map(
-      (f) => `<tr><td style="padding:10px 16px;border-bottom:1px solid #eee;">
-        <span style="font-weight:600;font-size:15px;color:#1a1a1a;">${esc(f.storeName)}</span>
-        <span style="font-size:11px;color:#0f7a3a;font-weight:600;"> BOOSTED TODAY</span>
-      </td></tr>`
-    )
-    .join('');
+  // The free email's store: name and rate only; the route is for subscribers.
+  const freeRows = (list: FavouriteItem[]) =>
+    list
+      .map((f) =>
+        row(`<span style="font-weight:600;font-size:15px;color:#1a1a1a;">${esc(f.storeName)}</span>${f.boosts.length ? BOOSTED : ''}
+        ${f.headline ? `<div style="font-size:14px;color:#555;line-height:20px;"><strong>${esc(rateText(f.headline))}</strong></div>` : ''}
+        <div style="margin-top:6px;">${link(pricing, 'See the best route →')}</div>`)
+      )
+      .join('');
+  const stores = free ? freeRows : storeRows;
   const studentRows = [
     ...studentFavourites.map((f) => ({ name: f.storeName, offer: f.student!, fav: true })),
     ...news.map((x) => ({ name: x.storeName, offer: x.offer, fav: false })),
   ]
-    .map(
-      (x) => `<tr><td style="padding:10px 16px;border-bottom:1px solid #eee;">
-        <div style="font-weight:600;font-size:15px;color:#1a1a1a;">${esc(x.name)}${x.fav ? '' : ' <span style="font-size:11px;color:#0369a1;font-weight:600;">NEW</span>'}</div>
-        <div style="font-size:14px;color:#555;line-height:20px;">${esc(studentLine(x.offer))}</div>
-      </td></tr>`
+    .map((x) =>
+      row(`<div style="font-weight:600;font-size:15px;color:#1a1a1a;">${esc(x.name)}${x.fav ? '' : ' <span style="font-size:11px;color:#0369a1;font-weight:600;">NEW</span>'}</div>
+        <div style="font-size:14px;color:#555;line-height:20px;">${esc(studentLine(x.offer))}</div>`)
     )
     .join('');
+  const strategyRow = strategy
+    ? row(`<div style="font-weight:600;font-size:16px;color:#1a1a1a;">${esc(strategy.title)}</div>
+        ${strategy.when ? `<div style="font-size:14px;color:#555;line-height:20px;">${esc(strategy.when)}</div>` : ''}
+        ${!free && strategy.label ? `<div style="font-size:14px;color:#0f7a3a;line-height:20px;">${esc(strategy.label)}</div>` : ''}
+        <div style="margin-top:6px;">${link(strategyUrl(strategy), free ? 'See the steps with a free trial →' : 'See the steps →')}</div>`)
+    : '';
+  const tipRow = tip
+    ? row(`<div style="font-weight:600;font-size:16px;color:#1a1a1a;">${esc(tip.title)}</div>
+        <div style="font-size:14px;color:#555;line-height:20px;">${esc(tip.body)}</div>
+        ${pageUrl(tip.link) ? `<div style="margin-top:6px;">${link(pageUrl(tip.link)!, 'Learn more →')}</div>` : ''}`)
+    : '';
 
-  const section = (title: string, intro: string, rows: string, offLink: string, offText: string) => `
+  const section = (title: string, sub: string, rows: string, off?: { href: string; text: string }) => `
     <tr><td style="padding:20px 24px 6px;">
       <h2 style="margin:0;font-size:18px;color:#1a1a1a;">${title}</h2>
-      <p style="margin:4px 0 0;color:#666;font-size:13px;line-height:18px;">${intro}</p>
+      ${sub ? `<p style="margin:4px 0 0;color:#666;font-size:13px;line-height:18px;">${sub}</p>` : ''}
     </td></tr>
     <tr><td><table role="presentation" cellpadding="0" cellspacing="0" width="100%">${rows}</table></td></tr>
-    <tr><td style="padding:6px 24px 0;"><a href="${esc(offLink)}" style="font-size:12px;color:#999;text-decoration:underline;">${offText}</a></td></tr>`;
+    ${off ? `<tr><td style="padding:6px 24px 0;"><a href="${esc(off.href)}" style="font-size:12px;color:#999;text-decoration:underline;">${off.text}</a></td></tr>` : ''}`;
+  const routeNote = free ? ' Subscribers see the platform and the best route.' : '';
 
-  const body =
-    version === 'free'
+  const body = [
+    favourites.length
       ? section(
-          opts.freeFromFavourites ? 'Boosts on your favourite stores' : "Today's top boosts",
-          'Subscribers see the rate, the platform and the best route for each store.',
-          freeRows,
-          links.favourites,
-          'Turn off these emails'
+          'Your stores',
+          free ? `Your favourite stores and today's best cashback rate.${routeNote}` : 'Boosts of the last 24 hours first, then the best cashback and gift-card rate of each store today.',
+          stores(favourites)
         )
-      : version === 'top'
-      ? section(
-          "Today's top boosts",
-          'None of your favourite stores has news today. Add stores to your favourites to get their offers here.',
-          storeRows(top),
-          links.favourites,
-          'Turn off favourites emails'
-        )
-      : `${favourites.length ? section('Your favourite stores', 'Boosts of the last 24 hours first, then the best cashback and gift-card rate of each store today.', storeRows(favourites), links.favourites, 'Turn off favourites emails') : ''}
-    ${hasStudent ? section('Student discounts', 'As Student Beans, UNiDAYS and TOTUM show them. Get the code or iD in their app after verifying you’re a student.', studentRows, links.student, 'Turn off student emails') : ''}`;
-  const button =
-    version === 'free'
-      ? `<a href="${appUrl}/pricing" style="display:inline-block;background-color:#7D4DFB;background-image:linear-gradient(90deg,#7D4DFB,#FF3FCE);color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Start your free trial</a>
+      : '',
+    top.length ? section('Boosted today', `The biggest boosts on SnapGain in the last 24 hours.${routeNote}`, stores(top)) : '',
+    paying.length ? section('Paying the most today', `The highest cashback rates on SnapGain today.${routeNote}`, stores(paying)) : '',
+    strategy ? section('Strategy to try', 'One of the playbook’s strategies, and when it’s worth it.', strategyRow) : '',
+    tip ? section('Getting started tip', 'One a day: from your first cashback to your first Avios flight.', tipRow) : '',
+    hasStudent
+      ? section('Student discounts', 'As Student Beans, UNiDAYS and TOTUM show them. Get the code or iD in their app after verifying you’re a student.', studentRows, {
+          href: links.student,
+          text: 'Turn off student emails',
+        })
+      : '',
+  ].join('');
+  const button = free
+    ? `<a href="${pricing}" style="display:inline-block;background-color:#7D4DFB;background-image:linear-gradient(90deg,#7D4DFB,#FF3FCE);color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Start your free trial</a>
       <p style="margin:10px 0 0;color:#666;font-size:13px;line-height:18px;">Start your free trial or upgrade to see the best route for each store.</p>`
-      : `<a href="${appUrl}/home" style="display:inline-block;background-color:#7D4DFB;background-image:linear-gradient(90deg,#7D4DFB,#FF3FCE);color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Open SnapGain</a>`;
-  const favOff = version !== 'favourites' || favourites.length > 0;
+    : `<a href="${appUrl}/home" style="display:inline-block;background-color:#7D4DFB;background-image:linear-gradient(90deg,#7D4DFB,#FF3FCE);color:#ffffff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:600;font-size:15px;">Open SnapGain</a>`;
+  const footLink = (href: string, text: string) => `<a href="${esc(href)}" style="color:#999;text-decoration:underline;">${text}</a>`;
 
   const html = `<!doctype html>
 <html><body style="margin:0;padding:0;background:#f7f7f8;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
@@ -395,8 +531,8 @@ export function renderDailyEmail(opts: {
     </td></tr>
     <tr><td style="padding:0 24px 24px;">
       <p style="margin:0;color:#999;font-size:12px;line-height:18px;text-align:center;">
-        You’re getting this because the daily email is on in your SnapGain account.
-        ${favOff ? `<a href="${esc(links.favourites)}" style="color:#999;text-decoration:underline;">${version === 'free' ? 'Turn off these emails' : 'Turn off favourites emails'}</a> · ` : ''}${hasStudent ? `<a href="${esc(links.student)}" style="color:#999;text-decoration:underline;">Turn off student emails</a> · ` : ''}<a href="${esc(links.all)}" style="color:#999;text-decoration:underline;">Turn off all emails</a>. No sign-in needed. Or change it in <a href="${esc(links.settings)}" style="color:#999;text-decoration:underline;">Settings</a>, or email support@snapgain.uk.
+        You’re getting this because the daily email is on in your SnapGain account. To get only your favourite stores, change it in ${footLink(links.settings, 'Settings')}.
+        ${hasStudent ? `${footLink(links.student, 'Turn off student emails')} · ` : ''}${footLink(links.all, 'Turn off all emails')}. No sign-in needed. Or email support@snapgain.uk.
       </p>
       <p style="margin:8px 0 0;color:#999;font-size:11px;line-height:16px;text-align:center;">
         SnapGain is a trading name of Denys Ferreira Goncalves de Melo, 3 Union Way, Ambrose House, London NW10 6FH, United Kingdom.
@@ -409,43 +545,45 @@ export function renderDailyEmail(opts: {
 
   const storeText = (list: FavouriteItem[]) =>
     list.map((f) =>
-      [
-        `- ${f.storeName}: ${storeUrl(f.storeSlug, f.storeName)}`,
-        ...f.boosts.map((b) => `    Boost: ${b}`),
-        f.cashback ? `    Best cashback: ${f.cashback.text} on ${f.cashback.platform}` : '',
-        f.giftCard ? `    Best gift card: ${f.giftCard.text} off on ${f.giftCard.platform}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n')
+      free
+        ? [`- ${f.storeName}${f.boosts.length ? ' (boosted today)' : ''}${f.headline ? `: ${rateText(f.headline)}` : ''}`].join('')
+        : [
+            `- ${f.storeName}: ${storeUrl(f.storeSlug, f.storeName)}`,
+            ...f.boosts.map((b) => `    Boost: ${b}`),
+            f.cashback ? `    Best cashback: ${f.cashback.text} on ${f.cashback.platform}` : '',
+            f.giftCard ? `    Best gift card: ${f.giftCard.text} off on ${f.giftCard.platform}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n')
     );
-  const bodyText =
-    version === 'free'
-      ? [
-          opts.freeFromFavourites ? 'BOOSTS ON YOUR FAVOURITE STORES' : "TODAY'S TOP BOOSTS",
-          ...free.map((f) => `- ${f.storeName}: boosted today`),
-          '',
-          `Start your free trial or upgrade to see the best route for each store: ${appUrl}/pricing`,
-          `Turn off these emails: ${links.favourites}`,
-          '',
-        ]
-      : version === 'top'
-      ? ["TODAY'S TOP BOOSTS", ...storeText(top), `Turn off favourites emails: ${links.favourites}`, '']
-      : [
-          ...(favourites.length ? ['YOUR FAVOURITE STORES', ...storeText(favourites), `Turn off favourites emails: ${links.favourites}`, ''] : []),
-          ...(hasStudent
-            ? [
-                'STUDENT DISCOUNTS',
-                ...studentFavourites.map((f) => `- ${f.storeName}: ${studentLine(f.student!)}`),
-                ...news.map((x) => `- NEW ${x.storeName}: ${studentLine(x.offer)}`),
-                `Turn off student emails: ${links.student}`,
-                '',
-              ]
-            : []),
-        ];
+  const block = (title: string, lines: string[]) => [title, ...lines, ''];
+  const bodyText = [
+    ...(favourites.length ? block('YOUR STORES', storeText(favourites)) : []),
+    ...(top.length ? block('BOOSTED TODAY', storeText(top)) : []),
+    ...(paying.length ? block('PAYING THE MOST TODAY', storeText(paying)) : []),
+    ...(free && (favourites.length || top.length || paying.length) ? [`See the best route for each store with a free trial: ${pricing}`, ''] : []),
+    ...(strategy
+      ? block('STRATEGY TO TRY', [
+          strategy.title,
+          ...(strategy.when ? [strategy.when] : []),
+          ...(!free && strategy.label ? [strategy.label] : []),
+          `See the steps: ${strategyUrl(strategy)}`,
+        ])
+      : []),
+    ...(tip ? block('GETTING STARTED TIP', [tip.title, tip.body, ...(pageUrl(tip.link) ? [`Learn more: ${pageUrl(tip.link)}`] : [])]) : []),
+    ...(hasStudent
+      ? block('STUDENT DISCOUNTS', [
+          ...studentFavourites.map((f) => `- ${f.storeName}: ${studentLine(f.student!)}`),
+          ...news.map((x) => `- NEW ${x.storeName}: ${studentLine(x.offer)}`),
+          `Turn off student emails: ${links.student}`,
+        ])
+      : []),
+  ];
   const text = [
     `${hiText},`,
     '',
     ...bodyText,
+    `To get only your favourite stores, change it in Settings: ${links.settings}`,
     `Turn off all emails: ${links.all} (no sign-in needed), or email support@snapgain.uk.`,
     '',
     'SnapGain is a trading name of Denys Ferreira Goncalves de Melo, 3 Union Way, Ambrose House, London NW10 6FH, United Kingdom.',

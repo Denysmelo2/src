@@ -54,9 +54,12 @@ export async function unsubscribeQuery(secret: string, userId: string, section: 
   return `u=${encodeURIComponent(userId)}&s=${section}&t=${t}`;
 }
 
-/** What each section switches off in user_notification_prefs. */
+/** What each section switches off in user_notification_prefs. 'all' also
+ *  turns the master switch off (0066: daily_email_enabled, the only one the
+ *  recipient list reads). Emails since 0066 only link 'student' and 'all';
+ *  'favourites' links in older emails still work (see email-unsubscribe). */
 export function prefsOff(section: Section): Record<string, boolean> {
   if (section === 'favourites') return { favourites_email_enabled: false, boost_email_enabled: false };
   if (section === 'student') return { student_email_enabled: false };
-  return { favourites_email_enabled: false, boost_email_enabled: false, student_email_enabled: false };
+  return { daily_email_enabled: false, favourites_email_enabled: false, boost_email_enabled: false, student_email_enabled: false };
 }

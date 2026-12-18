@@ -12,26 +12,28 @@
 //     email; no link, no code, no maths.
 // Pure parts in ./digest.ts (tested in tests/dailyEmail.test.js).
 //
-// Since 17/12 (handover docs/HANDOVER_CLAUDE_CODE_2026-12-17-email-todos-
-// rota-sem-login-onboarding.md, part A; src 0061) every account with a
-// confirmed email gets it every day, in one of three versions (log column
-// `version`):
-//   * 'favourites': a subscriber's favourites and student sections;
-//   * 'top': a subscriber with nothing to say about their favourites gets
-//     today's top boosts on the whole site (last 24 hours, max 10 stores);
-//   * 'free': not a subscriber, trial or admin. It names the favourites
-//     that got a boost (or else today's top boosts) and nothing more: no
-//     rate, no platform, no store page, because the site shows them none.
+// Since 17/12 (handover docs/HANDOVER_CLAUDE_CODE_2026-12-17b-email-
+// conteudo-geral.md; src 0066) everyone with the email on gets one every
+// day, in one of three versions (log column `version`, see ./digest.ts):
+//   * 'general': their favourites on top, then Boosted today, Paying the
+//     most today, Strategy to try, Getting started tip and Student
+//     discounts;
+//   * 'favourites': they chose "Only my favourite stores" (scope
+//     'favourites') and have a favourite to show;
+//   * 'free': not a subscriber, trial or admin: the general email with
+//     store names and rates only (no platform, no route, no gift card).
+// Before 0066 the log also has 'top' (a subscriber with no news on their
+// favourites got the top boosts only).
 //
 // Rules:
-//   * only users with a switch on (rpc list_daily_email_recipients): on by
-//     default since 0061 (owner's decision), off in one click;
+//   * everyone with a confirmed email, unless they said no (rpc
+//     list_daily_email_recipients, 0066: the master switch
+//     daily_email_enabled; an account with no preference row counts as
+//     on); off in one click;
 //   * the email shows nothing the site hides from non-subscribers (above);
-//     with only the student section on, a non-subscriber is skipped
-//     (status 'skipped_not_premium');
-//   * no empty email (status 'skipped_empty'): only when the whole site
-//     has no boost in the last 24 hours, or the favourites switch is off
-//     and there is no student news;
+//   * no empty email (status 'skipped_empty'): the strategy and the tip
+//     are there every day, so only when those tables are empty and there
+//     is nothing else;
 //   * the summary warns when there are more than 80 candidates: Resend's
 //     free plan sends 100 emails a day;
 //   * at most one email in 20 hours;
@@ -70,7 +72,12 @@ import {
   topBoosts,
   planEmail,
   renderDailyEmail,
+  payingMost,
+  strategyOfDay,
+  tipOfDay,
   type FavouriteItem,
+  type Extras,
+  type Tip,
 } from './digest.ts';
 import { unsubscribeQuery } from '../_shared/emailToken.ts';
 
@@ -83,7 +90,8 @@ const UNSUB_SECRET = Deno.env.get('EMAIL_UNSUBSCRIBE_SECRET') || '';
 const APP_URL = Deno.env.get('APP_URL') || 'https://snapgain.uk';
 const STALE_DAYS = 30; // src/lib/dataFreshness.js
 const DAY = 24 * 60 * 60 * 1000;
-const TOP_MAX = 10; // stores in "Today's top boosts"
+const TOP_MAX = 10; // stores in "Boosted today"
+const PAYING_MAX = 5; // stores in "Paying the most today"
 const VOLUME_WARNING = 80; // Resend's free plan: 100 emails a day
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -106,6 +114,9 @@ type Recipient = {
   student_on: boolean;
   is_student: boolean;
   can_see_pro: boolean;
+  scope: string | null; // 'all' | 'favourites' (0066)
+  has_prefs: boolean; // false: no preference row yet (0066)
+  signed_up_at: string | null; // for the tip of the day
 };
 
 const notRetired = `(${RETIRED_PLATFORMS.join(',')})`;
@@ -119,7 +130,7 @@ async function favouritesOf(userId: string, since: string, withStudent: boolean)
     supabase.from('stores').select('id, name, slug, in_nx_network').in('id', ids),
     supabase
       .from('cashback_offers')
-      .select('store_id, platform, rate, rate_breakdown')
+      .select('store_id, platform, rate, rate_breakdown, conditions')
       .in('store_id', ids)
       .eq('is_active', true)
       .gte('last_verified_at', fresh)
@@ -224,15 +235,58 @@ async function topBoostsToday(): Promise<FavouriteItem[]> {
   );
 }
 
+/** Paying the most today: the active stores with the highest fresh
+ *  cashback rate, leaving out those already in "Boosted today". */
+async function payingToday(skipStoreIds: Set<string>): Promise<FavouriteItem[]> {
+  const fresh = new Date(Date.now() - STALE_DAYS * DAY).toISOString();
+  const { data, error } = await supabase
+    .from('cashback_offers')
+    .select('store_id, platform, rate, rate_breakdown, conditions')
+    .eq('is_active', true)
+    .gte('last_verified_at', fresh)
+    .not('platform', 'in', notRetired)
+    .order('rate', { ascending: false })
+    .limit(300);
+  if (error) console.error('paying most:', error.message);
+  const rows = data || [];
+  const ids = [...new Set(rows.map((r: any) => r.store_id).filter(Boolean))];
+  const stores = new Map<string, any>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data: s } = await supabase.from('stores').select('id, name, slug, is_active').in('id', ids.slice(i, i + 100));
+    for (const x of s || []) stores.set(x.id, x);
+  }
+  return payingMost(
+    rows
+      .filter((r: any) => stores.has(r.store_id) && stores.get(r.store_id).is_active !== false)
+      .map((r: any) => ({ ...r, store_name: stores.get(r.store_id).name, store_slug: stores.get(r.store_id).slug })),
+    skipStoreIds,
+    PAYING_MAX
+  );
+}
+
+/** Today's strategy (the playbook's order, one a day) and every tip. */
+async function strategyAndTips() {
+  const [strategies, tips] = await Promise.all([
+    supabase
+      .from('curated_strategies')
+      .select('slug, title, description, hero_return_label, display_order')
+      .eq('is_active', true)
+      .order('display_order', { ascending: true })
+      .order('slug', { ascending: true }),
+    supabase.from('email_tips').select('day, title, body, link').order('day', { ascending: true }),
+  ]);
+  if (strategies.error) console.error('strategies:', strategies.error.message);
+  if (tips.error) console.error('email_tips:', tips.error.message);
+  return { strategy: strategyOfDay(strategies.data || []), tips: (tips.data || []) as Tip[] };
+}
+
 async function links(userId: string) {
   const page = (q: string) => `${APP_URL}/email/unsubscribe?${q}`;
-  const [fav, stu, all] = await Promise.all([
-    unsubscribeQuery(UNSUB_SECRET, userId, 'favourites'),
+  const [stu, all] = await Promise.all([
     unsubscribeQuery(UNSUB_SECRET, userId, 'student'),
     unsubscribeQuery(UNSUB_SECRET, userId, 'all'),
   ]);
   return {
-    favourites: page(fav),
     student: page(stu),
     all: page(all),
     settings: `${APP_URL}/settings#daily-email`,
@@ -298,7 +352,7 @@ Deno.serve(async (req) => {
   const summary = {
     candidates: recipients.length,
     sent: 0,
-    by_version: { favourites: 0, top: 0, free: 0 },
+    by_version: { favourites: 0, general: 0, free: 0 },
     skipped_empty: 0,
     skipped_not_premium: 0,
     skipped_recent: 0,
@@ -308,8 +362,9 @@ Deno.serve(async (req) => {
       ? { warning: `${recipients.length} candidates: Resend's free plan sends 100 emails a day. Time to change plan.` }
       : {}),
   };
-  const previews: Array<{ user_id: string; version: string; subject: string; favourites: number; student: number; top: number; free: number }> = [];
-  let top: FavouriteItem[] | null = null; // read once, when first needed
+  const previews: Array<{ user_id: string; version: string; subject: string; favourites: number; student: number; top: number; paying: number; strategy: string | null; tip: number | null }> = [];
+  // The same for everyone today: read once, when first needed.
+  let today: { top: FavouriteItem[]; paying: FavouriteItem[]; strategy: Extras['strategy']; tips: Tip[] } | null = null;
 
   for (const r of recipients) {
     // At most one email in 20 hours.
@@ -325,8 +380,17 @@ Deno.serve(async (req) => {
     // block: news leaves those stores out.
     const favIds = new Set(favourites.filter((f) => f.student).map((f) => f.storeId!).filter(Boolean));
     const news = studentOn ? await studentNewsSince(since, favIds) : [];
-    if (r.favourites_on && top === null) top = await topBoostsToday();
-    const plan = planEmail(r, favourites, news, r.favourites_on ? top || [] : []);
+    if (today === null) {
+      const top = await topBoostsToday();
+      const [paying, st] = await Promise.all([payingToday(new Set(top.map((t) => t.storeId!).filter(Boolean))), strategyAndTips()]);
+      today = { top, paying, ...st };
+    }
+    const plan = planEmail(r, favourites, news, {
+      top: today.top,
+      paying: today.paying,
+      strategy: today.strategy,
+      tip: tipOfDay(today.tips, r.signed_up_at),
+    });
     if (plan.skip) {
       await log(r.user_id, plan.skip, 0, since);
       summary[plan.skip] += 1;
@@ -335,7 +399,7 @@ Deno.serve(async (req) => {
     const version = plan.version!;
     const l = await links(r.user_id);
     const email = renderDailyEmail({ userName: r.name, ...plan, appUrl: APP_URL, links: l });
-    const count = plan.favourites.length + plan.studentFavourites.length + plan.studentNews.length + plan.top.length + plan.free.length;
+    const count = plan.favourites.length + plan.studentFavourites.length + plan.studentNews.length + plan.top.length + plan.paying.length;
     if (dryRun) {
       await log(r.user_id, 'dry_run', count, since, { version });
       previews.push({
@@ -345,7 +409,9 @@ Deno.serve(async (req) => {
         favourites: plan.favourites.length,
         student: plan.studentFavourites.length + plan.studentNews.length,
         top: plan.top.length,
-        free: plan.free.length,
+        paying: plan.paying.length,
+        strategy: plan.strategy?.slug ?? null,
+        tip: plan.tip?.day ?? null,
       });
       summary.sent += 1;
       summary.by_version[version] += 1;
@@ -355,10 +421,18 @@ Deno.serve(async (req) => {
       const { id } = await sendViaResend({ to: r.email, ...email, oneClick: l.oneClick });
       await log(r.user_id, 'sent', count, since, { provider_message_id: id, version });
       const now = new Date().toISOString();
-      await supabase
-        .from('user_notification_prefs')
-        .update({ daily_email_last_sent_at: now, boost_email_last_sent_at: now })
-        .eq('user_id', r.user_id);
+      // An account with no preference row gets one now, with what the list
+      // assumed for it (0066: every section on, student as on the profile).
+      const { error: upErr } = await supabase.from('user_notification_prefs').upsert(
+        {
+          user_id: r.user_id,
+          daily_email_last_sent_at: now,
+          boost_email_last_sent_at: now,
+          ...(r.has_prefs ? {} : { daily_email_enabled: true, favourites_email_enabled: r.favourites_on, student_email_enabled: r.student_on }),
+        },
+        { onConflict: 'user_id' }
+      );
+      if (upErr) console.error('last sent:', upErr.message);
       summary.sent += 1;
       summary.by_version[version] += 1;
     } catch (err) {

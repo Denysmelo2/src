@@ -11,26 +11,63 @@
 // default, clear to untick) is cleared; accounts made through Google get
 // it too. Every email has a one-click switch-off link, and Settings has
 // the switches. The notice below still shows to anyone with it off.
+// Since 0066 (handover 17/12/2026 (b)) one switch says whether the email
+// comes at all (daily_email_enabled; no row counts as on), and the scope
+// says what it has: 'all' (the general email, favourites on top) or
+// 'favourites' (only the favourite stores). The other two switches only
+// say which sections it has. Settings offers three choices: everything,
+// only my favourite stores, off.
 //
 // Pure: tests/emailPrefs.test.js runs it under plain Node.
 
 /** A user_notification_prefs row → the switches. Before 0057 only
- *  boost_email_enabled exists: it stands for the favourites email. */
+ *  boost_email_enabled exists: it stands for the favourites email. Before
+ *  0066 there is no master switch: favourites or student stands for it.
+ *  No row at all: on (0066, like the recipient list). */
 export function emailPrefsFrom(row) {
   const r = row || {};
   const favourites =
     r.favourites_email_enabled === true || (r.favourites_email_enabled == null && r.boost_email_enabled === true);
+  const student = r.student_email_enabled === true;
+  const on = !row ? true : typeof r.daily_email_enabled === 'boolean' ? r.daily_email_enabled : favourites || student;
   return {
+    on,
+    scope: r.daily_email_scope === 'favourites' ? 'favourites' : 'all',
     favourites,
-    student: r.student_email_enabled === true,
+    student,
     dismissedAt: r.daily_email_prompt_dismissed_at || null,
     exists: Boolean(row),
   };
 }
 
-/** Is any part of the daily email on for this user? */
-export function dailyEmailOn(prefs, isStudent) {
-  return Boolean(prefs?.favourites || (isStudent && prefs?.student));
+/** Is the daily email on for this user? */
+export function dailyEmailOn(prefs) {
+  return Boolean(prefs?.on);
+}
+
+/** Settings' three choices for the daily email. */
+export const EMAIL_CHOICES = [
+  { value: 'all', label: 'Everything: boosts, top stores, strategies and tips' },
+  { value: 'favourites', label: 'Only my favourite stores' },
+  { value: 'off', label: 'Off' },
+];
+
+/** The current choice: 'all' | 'favourites' | 'off'. */
+export function emailChoice(prefs) {
+  if (!prefs) return null;
+  if (!prefs.on) return 'off';
+  return prefs.scope === 'favourites' ? 'favourites' : 'all';
+}
+
+/** What a choice writes. The student section keeps its own switch. */
+export function choicePatch(choice) {
+  if (choice === 'off') return ALL_OFF;
+  return {
+    daily_email_enabled: true,
+    daily_email_scope: choice === 'favourites' ? 'favourites' : 'all',
+    favourites_email_enabled: true,
+    boost_email_enabled: true,
+  };
 }
 
 /**
@@ -45,10 +82,11 @@ export function shouldShowEmailPrompt({ prefs, favouritesCount = 0, isStudent = 
   return favouritesCount > 0 || isStudent;
 }
 
-/** What "Turn it on" writes: favourites (and the old boost switch), and
- *  the student section for a student. */
+/** What "Turn it on" writes: the email, favourites (and the old boost
+ *  switch), and the student section for a student. */
 export function turnOnPatch(isStudent) {
   return {
+    daily_email_enabled: true,
     favourites_email_enabled: true,
     boost_email_enabled: true,
     ...(isStudent ? { student_email_enabled: true } : {}),
@@ -60,8 +98,8 @@ export function favouritesPatch(on) {
   return { favourites_email_enabled: Boolean(on), boost_email_enabled: Boolean(on) };
 }
 
-/** Everything off (Settings ?notifications=off, the old links). */
-export const ALL_OFF = { favourites_email_enabled: false, boost_email_enabled: false, student_email_enabled: false };
+/** Everything off (Settings' "Off", ?notifications=off, the old links). */
+export const ALL_OFF = { daily_email_enabled: false, favourites_email_enabled: false, boost_email_enabled: false, student_email_enabled: false };
 
 /** The signup metadata for the checkbox (read by the 0061 trigger: the
  *  email is on unless daily_email is false, so an untick must say so). */
@@ -76,7 +114,7 @@ export function signupEmailMetadata(dailyEmail) {
  * the signup form said no (user_metadata.daily_email === false).
  */
 export function onboardingEmailDefault(prefs, signupMetadata) {
-  if (prefs?.exists) return Boolean(prefs.favourites);
+  if (prefs?.exists) return Boolean(prefs.on);
   return signupMetadata?.daily_email !== false && signupMetadata?.daily_email !== 'false';
 }
 
@@ -84,8 +122,8 @@ export function onboardingEmailDefault(prefs, signupMetadata) {
  *  the email on (and the student section for a student); unticked: every
  *  email off. */
 export function onboardingEmailPatch({ on, prefs, isStudent }) {
-  if (!on) return prefs?.exists && !prefs.favourites && !prefs.student ? null : ALL_OFF;
-  if (prefs?.exists && prefs.favourites && (!isStudent || prefs.student)) return null;
+  if (!on) return prefs?.exists && !prefs.on ? null : ALL_OFF;
+  if (prefs?.exists && prefs.on && prefs.favourites && (!isStudent || prefs.student)) return null;
   return turnOnPatch(isStudent);
 }
 

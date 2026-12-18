@@ -44,7 +44,7 @@ import { notifyPrefsChanged } from '@/hooks/useUserPrefs';
 import { applyDisplaySettings } from '@/lib/displaySettings';
 import { cn } from '@/lib/utils';
 import { useEmailPrefs } from '@/hooks/useEmailPrefs';
-import { ALL_OFF, favouritesPatch } from '@/lib/emailPrefs';
+import { ALL_OFF, EMAIL_CHOICES, emailChoice, choicePatch } from '@/lib/emailPrefs';
 import { useTranslation } from '@/lib/i18n';
 
 /** Theme metadata that doesn't translate (icons, swatches). Labels
@@ -238,9 +238,11 @@ function SettingsPage() {
           </p>
         </motion.div>
 
-        {/* ─── Daily email (src 0057, handover 11/12/2026 (c)): one email a
-              day, two parts, each with its own switch. It replaces the
-              boost email: the boosts come first in it. At the top: it is
+        {/* ─── Daily email (src 0057, handover 11/12/2026 (c); src 0066,
+              handover 17/12/2026 (b)): one email a day. Three choices:
+              everything (the default: favourites on top, then boosts, top
+              stores, a strategy and a tip), only the favourite stores, or
+              off. Students have a switch of their own. At the top: it is
               the only notification SnapGain sends. */}
         <Card id="daily-email" className="scroll-mt-24 border-primary/30">
           <span id="boost-email" className="block -mt-24 pt-24" aria-hidden="true" />
@@ -251,24 +253,42 @@ function SettingsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            <ToggleRow
-              id="favourites-email-switch"
-              label="Offers from my favourite stores (optional)"
-              description="One email a day, around 11am UK time: today's best cashback and gift-card rate of every store you've favourited, with the boosts of the last 24 hours first. Every email has a link to turn it off without signing in."
-              checked={emailPrefs.prefs?.favourites === true}
-              onChange={(v) => saveEmail(favouritesPatch(v))}
-            />
+            <fieldset className="py-1">
+              <legend className="text-sm font-medium">What the daily email has</legend>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                One email a day, around 11am UK time. Your favourite stores come first. With no favourites yet, you get the full email. Every email has a link to turn it off without signing in.
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {EMAIL_CHOICES.map((c) => (
+                  <label key={c.value} htmlFor={`daily-email-${c.value}`} className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      id={`daily-email-${c.value}`}
+                      type="radio"
+                      name="daily-email-choice"
+                      value={c.value}
+                      className="h-4 w-4 accent-primary"
+                      checked={emailChoice(emailPrefs.prefs) === c.value}
+                      disabled={emailPrefs.loading}
+                      onChange={() => saveEmail(choicePatch(c.value))}
+                    />
+                    {c.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <ToggleRow
               id="student-email-switch"
               label="Student discounts (optional)"
               description={
-                sub.isStudent
-                  ? 'In the same email: the Student Beans, UNiDAYS and TOTUM offer of each favourite store, and new or higher student discounts of the day.'
-                  : 'Only for students: switch on "I\'m a student" below first.'
+                !sub.isStudent
+                  ? 'Only for students: switch on "I\'m a student" below first.'
+                  : emailChoice(emailPrefs.prefs) === 'off'
+                  ? 'The daily email is off: choose what it has above first.'
+                  : 'In the same email: the Student Beans, UNiDAYS and TOTUM offer of each favourite store, and new or higher student discounts of the day.'
               }
-              checked={sub.isStudent && emailPrefs.prefs?.student === true}
+              checked={sub.isStudent && emailPrefs.prefs?.on === true && emailPrefs.prefs?.student === true}
               onChange={(v) => saveEmail({ student_email_enabled: v })}
-              disabled={!sub.isStudent}
+              disabled={!sub.isStudent || emailChoice(emailPrefs.prefs) === 'off'}
             />
             <Link to="/profile" className="text-xs font-semibold text-primary hover:underline">
               Choose your favourite stores

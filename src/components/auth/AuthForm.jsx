@@ -213,8 +213,8 @@ function AuthForm({ mode }) {
               className="mt-0.5"
             />
             <Label htmlFor="daily-email" className="text-sm font-normal leading-snug cursor-pointer">
-              Send me a daily email with offers from my favourite stores
-              {isStudent ? ' and my student discounts' : ''}. You can turn it off in one click from any
+              Send me a daily email with my favourite stores, today&rsquo;s boosts and top rates, and tips
+              {isStudent ? ', and my student discounts' : ''}. You can turn it off in one click from any
               email, or in Settings.
             </Label>
           </motion.div>

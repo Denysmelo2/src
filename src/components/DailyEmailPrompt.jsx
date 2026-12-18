@@ -61,7 +61,7 @@ export function DailyEmailPrompt() {
       <div className="flex-1 min-w-0">
         <p className="font-semibold text-sm">Get today&rsquo;s offers by email?</p>
         <p className="text-sm text-muted-foreground">
-          One email a day with the best cashback and gift-card rates of your favourite stores
+          One email a day: your favourite stores, today&rsquo;s boosts and top rates, a strategy and a tip
           {isStudent ? ', and your student discounts' : ''}. Turn it off in one click from any email.
         </p>
       </div>
