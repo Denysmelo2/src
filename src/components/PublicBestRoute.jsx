@@ -1,9 +1,11 @@
 // Landing page: "See the best way to buy at any store", with no account
-// (handover 17/12/2026, part B). The visitor picks one store and sees its
-// best route for a £50 example, from the same engine as /compare, run on
-// the server (Edge Function public-best-route, lib/publicBestRoute.js). The other routes stay
-// blurred behind the signup button, and after 3 stores the signup invite
-// replaces the search (lib/publicRoute.js; a nudge, not a lock).
+// (handover 17/12/2026, part B). The visitor picks one store and sees one
+// route for a £50 example, from the same engine as /compare, run on the
+// server (Edge Function public-best-route, lib/publicBestRoute.js). Since
+// 18/12/2026 (f) that is the 3rd best route, never NX; the 2 better ones
+// sit blurred above it, behind the signup button. After 3 stores the
+// signup invite replaces the search (lib/publicRoute.js; a nudge, not a
+// lock).
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -16,12 +18,19 @@ import { trackEvent } from '@/lib/observability';
 import {
   PUBLIC_EXAMPLE_GBP,
   PUBLIC_STORE_LIMIT,
+  ordinal,
+  lockedTitle,
   readViewedStores,
   canViewStore,
   recordViewedStore,
 } from '@/lib/publicRoute';
 
 const SIGNUP_TEXT = 'Create a free account to see every route and save your stores';
+// The locked block (handover 18/12/2026 f): what the visitor gets, with
+// the two objections (price and time) answered. "No card needed" only
+// while the landing's trial still says so (LandingPage.jsx).
+const UNLOCK_TEXT = 'Unlock the best routes, free';
+const UNLOCK_NOTE = 'Free account in 30 seconds · No card needed';
 
 function safeStorage() {
   try {
@@ -31,19 +40,55 @@ function safeStorage() {
   }
 }
 
+/**
+ * The routes that pay more, blurred: only how many there are reaches the
+ * page (the function never sends them). Sits above the visible route, so
+ * the visitor sees there is something better higher up.
+ */
+function LockedRoutes({ count, store, hasRoute, onSignup }) {
+  return (
+    <div className="rounded-xl border border-primary/40 bg-primary/5 p-5 space-y-3">
+      <ul className="space-y-2" aria-label={`${count} locked ${count === 1 ? 'route' : 'routes'}`}>
+        {Array.from({ length: count }).map((_, i) => (
+          <li key={i} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background p-3">
+            <span aria-hidden="true" className="flex items-center gap-3 select-none blur-sm">
+              <span className="h-4 w-28 sm:w-40 rounded bg-muted-foreground/30" />
+              <span className="h-5 w-14 rounded bg-primary/30" />
+            </span>
+            <span className="flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground shrink-0">
+              <Lock className="w-3 h-3" aria-hidden="true" />
+              {hasRoute ? 'Pays more' : 'Locked'}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="text-center space-y-2 pt-1">
+        <p className="font-semibold">{lockedTitle(count, store.name, hasRoute)}</p>
+        <Button className="h-auto whitespace-normal py-2" onClick={() => onSignup('locked_routes')}>
+          {UNLOCK_TEXT}
+          <ArrowRight className="ml-2 w-4 h-4" />
+        </Button>
+        <p className="text-xs text-muted-foreground">{UNLOCK_NOTE}</p>
+      </div>
+    </div>
+  );
+}
+
 function RouteResult({ store, onSignup }) {
-  // Worked out on the server (Edge Function public-best-route): only this
-  // route and how many others there are (up to 3) reach the page.
-  const { route: view, others, loading, failed } = usePublicBestRoute(store);
+  // Worked out on the server (Edge Function public-best-route): one route
+  // (the 3rd best, never NX) and how many better ones there are (up to 2).
+  const { route: view, rank, locked, loading, failed } = usePublicBestRoute(store);
 
   useEffect(() => {
-    if (!loading) trackEvent('public_route_view', { store: store.slug, has_route: Boolean(view) });
-  }, [loading, store.slug, view]);
+    if (!loading) {
+      trackEvent('public_route_view', { store: store.slug, has_route: Boolean(view), rank: rank || null, locked });
+    }
+  }, [loading, store.slug, view, rank, locked]);
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground py-6">Working out the best route at {store.name}…</p>;
+    return <p className="text-sm text-muted-foreground py-6">Working out the routes at {store.name}…</p>;
   }
-  if (!view) {
+  if (!view && locked === 0) {
     return (
       <div className="py-6 space-y-3">
         <p className="text-base">
@@ -62,63 +107,50 @@ function RouteResult({ store, onSignup }) {
 
   return (
     <div className="space-y-4 text-left">
-      <div className="rounded-xl border border-primary/30 bg-primary/5 p-5">
-        <p className="text-xs font-semibold uppercase tracking-wide text-primary mb-1">Best route today</p>
-        <p className="text-2xl md:text-3xl font-extrabold">
-          {view.display} back <span className="text-base md:text-lg font-semibold text-muted-foreground">on a £{PUBLIC_EXAMPLE_GBP} shop at {store.name} ({view.pct}%)</span>
-        </p>
-        {view.steps.length > 0 && (
-          <ol className="mt-4 space-y-2">
-            {view.steps.map((s, i) => (
-              <li key={i} className="flex items-center gap-3 text-sm">
-                <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center shrink-0">
-                  {i + 1}
-                </span>
-                <span className="font-medium">{s}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-        {view.openUrl && (
-          <Button asChild className="mt-4">
-            <a href={view.openUrl} target="_blank" rel="noopener noreferrer sponsored">
-              {view.openLabel}
-              <ExternalLink className="ml-2 w-4 h-4" />
-            </a>
-          </Button>
-        )}
-      </div>
+      {locked > 0 && <LockedRoutes count={locked} store={store} hasRoute={Boolean(view)} onSignup={onSignup} />}
 
-      {others > 0 && (
-        <div className="relative rounded-xl border border-border overflow-hidden min-h-[11rem]">
-          <div aria-hidden="true" className="select-none blur-sm pointer-events-none p-5 space-y-3">
-            {Array.from({ length: others }).map((_, i) => (
-              <div key={i} className="flex items-center justify-between">
-                <span className="h-4 w-40 rounded bg-muted-foreground/30" />
-                <span className="h-4 w-16 rounded bg-primary/30" />
-              </div>
-            ))}
-          </div>
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/60 p-4 text-center">
-            <Lock className="w-5 h-5 text-primary" />
-            <p className="text-sm font-medium">
-              {others} more {others === 1 ? 'route' : 'routes'} at {store.name}
-            </p>
-            <Button size="sm" className="h-auto whitespace-normal py-2" onClick={() => onSignup('blurred_routes')}>
-              {SIGNUP_TEXT}
+      {view && (
+        <div className="rounded-xl border border-border bg-muted/30 p-5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">
+            {ordinal(rank)} best route today
+          </p>
+          <p className="text-2xl md:text-3xl font-extrabold">
+            {view.display} back <span className="text-base md:text-lg font-semibold text-muted-foreground">on a £{PUBLIC_EXAMPLE_GBP} shop at {store.name} ({view.pct}%)</span>
+          </p>
+          {view.steps.length > 0 && (
+            <ol className="mt-4 space-y-2">
+              {view.steps.map((s, i) => (
+                <li key={i} className="flex items-center gap-3 text-sm">
+                  <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center shrink-0">
+                    {i + 1}
+                  </span>
+                  <span className="font-medium">{s}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {view.openUrl && (
+            <Button asChild variant="outline" className="mt-4">
+              <a href={view.openUrl} target="_blank" rel="noopener noreferrer sponsored">
+                {view.openLabel}
+                <ExternalLink className="ml-2 w-4 h-4" />
+              </a>
             </Button>
-          </div>
+          )}
         </div>
       )}
-      {others === 0 && (
+
+      {locked === 0 && (
         <Button variant="outline" className="h-auto whitespace-normal py-2" onClick={() => onSignup('after_route')}>
           {SIGNUP_TEXT}
         </Button>
       )}
-      <p className="text-xs text-muted-foreground">
-        Example for a £{PUBLIC_EXAMPLE_GBP} purchase, from the rates we checked most recently. Some links are affiliate
-        links: we may earn a commission, and it doesn't change your price.
-      </p>
+      {view && (
+        <p className="text-xs text-muted-foreground">
+          Example for a £{PUBLIC_EXAMPLE_GBP} purchase, from the rates we checked most recently. Some links are affiliate
+          links: we may earn a commission, and it doesn't change your price.
+        </p>
+      )}
     </div>
   );
 }
@@ -157,7 +189,7 @@ export function PublicBestRoute() {
       <div className="max-w-2xl mx-auto text-center">
         <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight mb-3">See the best way to buy at any store</h2>
         <p className="text-muted-foreground mb-6">
-          Pick a store. We'll show the route that gives you the most back on a £{PUBLIC_EXAMPLE_GBP} shop. No account needed.
+          Pick a store. We'll show you a way to get money back on a £{PUBLIC_EXAMPLE_GBP} shop, and how many routes pay even more. No account needed.
         </p>
 
         {limitHit ? (

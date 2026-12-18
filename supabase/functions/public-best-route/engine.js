@@ -1548,15 +1548,42 @@ function publicRouteView(item, amount = PUBLIC_EXAMPLE_GBP) {
 
 // src/lib/publicBestRoute.js
 var STORE_COLUMNS = "id, slug, name, category, is_featured, logo_url, domain, in_nx_network";
-var PUBLIC_MAX_OTHERS = 3;
-function publicRouteResult({ store, best, routes, amount = PUBLIC_EXAMPLE_GBP }) {
-  const route = publicRouteView(best, amount);
-  const withMoney = (routes || []).filter((r) => Number(r?.gbpReturn) > 0).length;
+var PUBLIC_MAX_LOCKED = 2;
+var PUBLIC_SHOWN_RANK = 3;
+var NX_TEXT = /\bnx\b|nx[\s_-]*rewards/i;
+function routeHasNx(item) {
+  if (!item)
+    return false;
+  const texts = [item.title, item.subtitle, item.strategy?.openUrl];
+  for (const l of item.strategy?.layers || [])
+    texts.push(l?.platform, l?.affiliateLink);
+  for (const p of item.curated?.live?.liveParts || [])
+    texts.push(p?.platform);
+  if (item.curated)
+    texts.push(JSON.stringify(item.curated.steps ?? ""), item.curated.title);
+  return texts.some((t) => isNxPlatform(t) || NX_TEXT.test(String(t || "")));
+}
+function publicRouteResult({ store, routes, amount = PUBLIC_EXAMPLE_GBP }) {
+  const withMoney = (routes || []).filter((r) => Number(r?.gbpReturn) > 0);
+  let route = null;
+  let rank = null;
+  for (let i = PUBLIC_SHOWN_RANK - 1; i < withMoney.length; i += 1) {
+    if (routeHasNx(withMoney[i]))
+      continue;
+    const view = publicRouteView(withMoney[i], amount);
+    if (!view || NX_TEXT.test(JSON.stringify(view)))
+      continue;
+    route = view;
+    rank = i + 1;
+    break;
+  }
+  const better = route ? rank - 1 : withMoney.length;
   return {
     store: { id: store.id, slug: store.slug, name: store.name },
     amount,
     route,
-    others: route ? Math.min(PUBLIC_MAX_OTHERS, Math.max(0, withMoney - 1)) : 0
+    rank,
+    locked: Math.min(PUBLIC_MAX_LOCKED, better)
   };
 }
 function isStoreId(id) {
@@ -1580,7 +1607,7 @@ async function loadPublicBestRoute(client, storeId, amount = PUBLIC_EXAMPLE_GBP)
     throw new Error(`offers: ${offers.error.message || offers.error}`);
   if (referralRows)
     setPlatformReferrals(referralRows);
-  const { best, routes } = bestRouteForStore({
+  const { routes } = bestRouteForStore({
     store,
     amount,
     offers: {
@@ -1597,11 +1624,13 @@ async function loadPublicBestRoute(client, storeId, amount = PUBLIC_EXAMPLE_GBP)
     isStudent: false,
     bestCard: null
   });
-  return publicRouteResult({ store, best, routes, amount });
+  return publicRouteResult({ store, routes, amount });
 }
 export {
-  PUBLIC_MAX_OTHERS,
+  PUBLIC_MAX_LOCKED,
+  PUBLIC_SHOWN_RANK,
   isStoreId,
   loadPublicBestRoute,
-  publicRouteResult
+  publicRouteResult,
+  routeHasNx
 };
