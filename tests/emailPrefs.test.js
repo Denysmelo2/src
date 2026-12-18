@@ -63,10 +63,16 @@ test('what the switches write', () => {
 test('an /email/unsubscribe link', () => {
   const t = 'abcdefghijklmnopqrstuvwxyz0123456789_-AB';
   assert.deepEqual(unsubscribeTarget(`?u=0a1b2c3d-1111-4222-8333-444455556666&s=all&t=${t}`), {
-    u: '0a1b2c3d-1111-4222-8333-444455556666', s: 'all', t, what: 'all SnapGain emails',
+    u: '0a1b2c3d-1111-4222-8333-444455556666', s: 'all', t, what: 'all SnapGain emails', alert: false,
   });
   assert.equal(unsubscribeTarget('?u=x&s=all&t=' + t), null);
   assert.equal(unsubscribeTarget('?u=0a1b2c3d-1111-4222-8333-444455556666&s=bogus&t=' + t), null);
+  // "Turn off this alert" (0068).
+  const a = 'alert:9a1b2c3d-1111-4222-8333-444455556666';
+  assert.deepEqual(unsubscribeTarget(`?u=0a1b2c3d-1111-4222-8333-444455556666&s=${encodeURIComponent(a)}&t=${t}`), {
+    u: '0a1b2c3d-1111-4222-8333-444455556666', s: a, t, what: 'this rate alert', alert: true,
+  });
+  assert.equal(unsubscribeTarget(`?u=0a1b2c3d-1111-4222-8333-444455556666&s=alert:nope&t=${t}`), null);
 });
 
 test('the onboarding box (handover 17/12 part C): ticked unless the email is off or the signup said no', () => {

@@ -1,7 +1,7 @@
 // email-unsubscribe — switch a daily-email section off without signing in
 // (handover 11/12/2026 (c), task 3).
 //
-// POST ?u=<user_id>&s=<favourites|student|all>&t=<token>
+// POST ?u=<user_id>&s=<favourites|student|all|alert:<id>>&t=<token>
 //   * RFC 8058 one-click: the List-Unsubscribe header of every daily email
 //     points here (s=all); mail apps POST "List-Unsubscribe=One-Click";
 //   * the site's /email/unsubscribe page (the links in the email) shows a
@@ -10,7 +10,9 @@
 //     switch anything off.
 // Since 0066, s=all also turns the master switch (daily_email_enabled)
 // off; s=favourites (older emails only) turns it off when the student
-// section is off too.
+// section is off too. Since 0068, s=alert:<id> ("Turn off this alert" in a
+// rate-alert email) switches that one alert off, and s=all switches
+// rate-alert emails off as well.
 // The token (../_shared/emailToken.ts) is an HMAC of user id and section
 // with EMAIL_UNSUBSCRIBE_SECRET; it can only switch emails OFF.
 //
@@ -22,7 +24,7 @@
 
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { verifyUnsubscribe, prefsOff, isSection } from '../_shared/emailToken.ts';
+import { verifyUnsubscribe, prefsOff, isSection, alertIdOf } from '../_shared/emailToken.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -47,6 +49,7 @@ const WHAT: Record<string, string> = {
   favourites: 'favourites emails',
   student: 'student discount emails',
   all: 'all SnapGain emails',
+  alert: 'this rate alert',
 };
 
 Deno.serve(async (req) => {
@@ -58,12 +61,25 @@ Deno.serve(async (req) => {
   if (!SECRET) return json(req, 500, { ok: false, error: 'not configured' });
   const valid = await verifyUnsubscribe(SECRET, u, s, t);
   if (!valid || !isSection(s)) return json(req, 400, { ok: false, error: 'This link is not valid. Switch emails off in Settings, or email support@snapgain.uk.' });
+  const alertId = alertIdOf(s);
+  const what = alertId ? WHAT.alert : WHAT[s];
 
   if (req.method === 'GET') {
     // A GET never changes anything (link scanners).
-    return json(req, 200, { ok: true, section: s, what: WHAT[s], done: false });
+    return json(req, 200, { ok: true, section: s, what, done: false });
   }
   if (req.method !== 'POST') return json(req, 405, { ok: false, error: 'method not allowed' });
+
+  if (alertId) {
+    // One rate alert off (0068). Already removed: nothing left to switch off.
+    const { error } = await supabase
+      .from('user_rate_alerts')
+      .update({ is_active: false })
+      .eq('id', alertId)
+      .eq('user_id', u.toLowerCase());
+    if (error) return json(req, 500, { ok: false, error: 'Could not save. Please try again, or email support@snapgain.uk.' });
+    return json(req, 200, { ok: true, section: s, what, done: true });
+  }
 
   const { error } = await supabase
     .from('user_notification_prefs')
@@ -81,5 +97,5 @@ Deno.serve(async (req) => {
       .eq('student_email_enabled', false);
     if (e2) return json(req, 500, { ok: false, error: 'Could not save. Please try again, or email support@snapgain.uk.' });
   }
-  return json(req, 200, { ok: true, section: s, what: WHAT[s], done: true });
+  return json(req, 200, { ok: true, section: s, what, done: true });
 });

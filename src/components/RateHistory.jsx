@@ -4,14 +4,14 @@
 // points per £1 never share an axis: points get their own small chart.
 //
 // The numbers come from store_rate_history (migrations 0064, 0065) through
-// hooks/useStoreRateHistory.js; the sums live in lib/rateHistory.js.
+// hooks/useStoreRateHistory.js (called by the page, passed as `history`);
+// the sums live in lib/rateHistory.js.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LineChart as LineChartIcon, TrendingUp, Clock, Zap } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { trackEvent } from '@/lib/observability';
-import { useStoreRateHistory } from '@/hooks/useStoreRateHistory';
 import {
   RANGES,
   bestSeen,
@@ -177,8 +177,10 @@ function HistoryChart({ lines, days, colorOf, label, height = 160 }) {
 }
 
 /** `routes`: today's strategies for this store (lib/strategies.js), best first. */
-export function RateHistory({ store, routes }) {
-  const { sources, today, firstPhotoDay, loading, failed } = useStoreRateHistory(store?.id);
+export function RateHistory({ store, routes, history }) {
+  // The page reads the history once (hooks/useStoreRateHistory) and shares
+  // it with the rate alert box (its suggested level).
+  const { sources, today, firstPhotoDay, loading, failed } = history;
   // Every rate is photographed once a day since 0067; before the first
   // photo only boosts were recorded.
   const footnote = historyFootnote(firstPhotoDay);

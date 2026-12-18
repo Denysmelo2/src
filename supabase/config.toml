@@ -337,3 +337,8 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 # part B). Called with the publishable key, which is not a JWT.
 [functions.public-best-route]
 verify_jwt = false
+
+# Rate alerts (src 0068): called by pg_cron at 07:30 London with the
+# service-role key, which the function checks itself (as daily-boost-digest).
+[functions.rate-alerts]
+verify_jwt = false

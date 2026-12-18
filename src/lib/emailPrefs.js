@@ -134,13 +134,16 @@ const WHAT = {
   all: 'all SnapGain emails',
 };
 
-/** An /email/unsubscribe link's query → { u, s, t, what } or null when it
- *  cannot be a real link (the server checks the signature). */
+/** An /email/unsubscribe link's query → { u, s, t, what, alert } or null
+ *  when it cannot be a real link (the server checks the signature).
+ *  s=alert:<id> is "Turn off this alert" in a rate-alert email (0068). */
 export function unsubscribeTarget(search) {
   const q = new URLSearchParams(search || '');
   const u = q.get('u') || '';
   const s = q.get('s') || '';
   const t = q.get('t') || '';
-  if (!UUID.test(u) || !WHAT[s] || !/^[A-Za-z0-9_-]{20,}$/.test(t)) return null;
-  return { u, s, t, what: WHAT[s] };
+  const alert = /^alert:/.test(s);
+  if (!UUID.test(u) || !/^[A-Za-z0-9_-]{20,}$/.test(t)) return null;
+  if (alert ? !UUID.test(s.slice(6)) : !WHAT[s]) return null;
+  return { u, s, t, what: alert ? 'this rate alert' : WHAT[s], alert };
 }

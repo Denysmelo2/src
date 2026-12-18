@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Helmet } from 'react-helmet';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -51,6 +51,10 @@ import { StudentBadge } from '@/components/StudentBadge';
 import { studentOffersForStore } from '@/lib/studentDiscount';
 import { StudentOfferInfo } from '@/components/StudentOfferInfo';
 import { RateHistory } from '@/components/RateHistory';
+import { RateAlertBox } from '@/components/RateAlertBox';
+import { useStoreRateHistory } from '@/hooks/useStoreRateHistory';
+import { suggestedLevels } from '@/lib/rateAlerts';
+import { trackEvent } from '@/lib/observability';
 
 // 2026-05-18: collapsed from 5 tabs to 2 per Bárbara's UX feedback —
 // "as pessoas não gostam de pensar, querem a resposta pronta". The
@@ -171,6 +175,16 @@ function StoreDetailPage() {
 
   const { store, loading: storeLoading } = useStoreBySlug(slug);
   const { cashbackOffers: rawCashbackOffers, pointOffers, giftCardOffers, bonusOffers, studentOffers, loading: offersLoading } = useStoreOffers(store?.id);
+  const rateHistory = useStoreRateHistory(store?.id);
+  const alertLevels = useMemo(() => suggestedLevels(rateHistory.sources, rateHistory.today), [rateHistory.sources, rateHistory.today]);
+  const hasAvios = (pointOffers || []).some((p) => /avios/i.test(String(p.airline || '')));
+  // A click on "See the best route" in a rate-alert email (?from=rate_alert).
+  const location = useLocation();
+  useEffect(() => {
+    if (store?.id && new URLSearchParams(location.search).get('from') === 'rate_alert') {
+      trackEvent('rate_alert_email_click', { store_id: store.id, version: 'pro' });
+    }
+  }, [store?.id, location.search]);
   const { strategies: curatedStrategies, loading: curatedLoading } = useCuratedStrategies(
     store?.id,
     store?.category || null
@@ -563,9 +577,11 @@ function StoreDetailPage() {
 
         <div role="tabpanel">{renderTabBody()}</div>
 
-        {/* How this store's rates moved since June (handover 18/12/2026). */}
-        <div className="mt-8">
-          <RateHistory store={store} routes={strategies.slice(0, 5)} />
+        {/* How this store's rates moved since June (handover 18/12/2026),
+            and an alert for when it pays more (handover 18/12/2026 (d)). */}
+        <div className="mt-8 space-y-4">
+          <RateHistory store={store} routes={strategies.slice(0, 5)} history={rateHistory} />
+          <RateAlertBox store={store} suggested={alertLevels} hasAvios={hasAvios} />
         </div>
       </div>
     </>

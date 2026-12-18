@@ -8,8 +8,9 @@ import { supabase } from '@/lib/customSupabaseClient';
 import { unsubscribeTarget } from '@/lib/emailPrefs';
 
 /**
- * /email/unsubscribe?u=…&s=favourites|student|all&t=… — the "Turn off"
- * links in the daily email (handover 11/12/2026 (c), task 3). No sign-in:
+ * /email/unsubscribe?u=…&s=favourites|student|all|alert:<id>&t=… — the
+ * "Turn off" links in the daily email (handover 11/12/2026 (c), task 3)
+ * and "Turn off this alert" in a rate-alert email (0068). No sign-in:
  * the signed token is the proof (Edge Function email-unsubscribe). The
  * page asks first and switches off only on the button, so a mail scanner
  * that opens the link changes nothing.
@@ -54,10 +55,15 @@ function EmailUnsubscribePage() {
             ) : state === 'done' ? (
               <>
                 <CheckCircle2 className="w-10 h-10 mx-auto text-green-600" />
-                <p className="font-semibold">Done: {target.what} are off.</p>
+                <p className="font-semibold">Done: {target.what} {target.alert ? 'is' : 'are'} off.</p>
                 <p className="text-sm text-muted-foreground">
-                  You can switch them back on any time in{' '}
-                  <Link to="/settings#daily-email" className="text-primary underline">Settings</Link>.
+                  {target.alert ? 'You can switch it back on any time in ' : 'You can switch them back on any time in '}
+                  {target.alert ? (
+                    <Link to="/alerts" className="text-primary underline">Alerts</Link>
+                  ) : (
+                    <Link to="/settings#daily-email" className="text-primary underline">Settings</Link>
+                  )}
+                  .
                 </p>
               </>
             ) : (
