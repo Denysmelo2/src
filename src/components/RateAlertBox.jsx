@@ -11,7 +11,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useRateAlerts } from '@/hooks/useRateAlerts';
-import { useSubscription } from '@/hooks/useSubscription';
 import { levelText, limitInfo, parseLevel, todayText } from '@/lib/rateAlerts';
 
 const KINDS = [
@@ -21,86 +20,11 @@ const KINDS = [
 
 function LimitNote({ info }) {
   if (!info) return null;
-  return (
-    <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm space-y-2">
-      <p>{info.text}</p>
-      {info.trial && (
-        <Button asChild size="sm">
-          <Link to="/pricing">Start your free trial</Link>
-        </Button>
-      )}
-    </div>
-  );
+  return <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">{info.text}</div>;
 }
 
-/** One existing alert: "Alert on at 8% · Edit · Remove", or its edit form. */
-function AlertLine({ alert, onChange, onRemove }) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(String(alert.threshold));
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const save = async () => {
-    const p = parseLevel(alert.kind, value);
-    if (p.error) return setError(p.error);
-    setBusy(true);
-    const err = await onChange(alert.id, { threshold: p.value, is_active: true });
-    setBusy(false);
-    if (err) return setError('Could not save. Please try again.');
-    setEditing(false);
-    setError('');
-  };
-
-  if (editing) {
-    return (
-      <div className="space-y-2">
-        <label className="text-sm flex flex-wrap items-center gap-2">
-          <span>Alert me at</span>
-          <Input
-            className="w-24 h-9"
-            inputMode="decimal"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            aria-label={alert.kind === 'avios' ? 'Avios per £1' : 'Rate in %'}
-          />
-          <span>{alert.kind === 'avios' ? 'Avios per £1' : '%'} or more</span>
-        </label>
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        <div className="flex gap-2">
-          <Button size="sm" onClick={save} disabled={busy}>Save</Button>
-          <Button size="sm" variant="outline" onClick={() => { setEditing(false); setError(''); }}>Cancel</Button>
-        </div>
-      </div>
-    );
-  }
-  const on = alert.is_active;
-  return (
-    <p className="text-sm flex flex-wrap items-center gap-x-2 gap-y-1">
-      {on ? <Bell className="w-4 h-4 text-primary" /> : <BellOff className="w-4 h-4 text-muted-foreground" />}
-      <span className="font-medium">{on ? 'Alert on' : 'Alert off'} at {levelText(alert.kind, alert.threshold)}</span>
-      <span className="text-muted-foreground">· today {todayText(alert)}</span>
-      <span aria-hidden="true">·</span>
-      <button type="button" className="text-primary underline" onClick={() => setEditing(true)}>Edit</button>
-      {!on && (
-        <>
-          <span aria-hidden="true">·</span>
-          <button type="button" className="text-primary underline" onClick={() => onChange(alert.id, { is_active: true })}>Turn on</button>
-        </>
-      )}
-      <span aria-hidden="true">·</span>
-      <button type="button" className="text-primary underline" onClick={() => onRemove(alert)}>Remove</button>
-    </p>
-  );
-}
-
-/**
- * store: { id }; suggested: { pct, avios } (lib/rateAlerts suggestedLevels);
- * hasAvios: the store has an Avios eStore offer.
- */
 export function RateAlertBox({ store, suggested, hasAvios }) {
   const { alerts, loading, failed, add, change, remove } = useRateAlerts();
-  const { isPremium, isAdmin } = useSubscription();
-  const isPro = Boolean(isPremium || isAdmin);
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState({ pct: '', avios: '' });
   const [error, setError] = useState('');
@@ -114,7 +38,7 @@ export function RateAlertBox({ store, suggested, hasAvios }) {
   if (!store?.id || loading || failed) return null;
 
   const start = () => {
-    const before = limitInfo({ count: alerts.length, isPro });
+    const before = limitInfo({ count: alerts.length });
     if (before) return setLimit(before);
     setValues({ pct: suggested?.pct ? String(suggested.pct) : '', avios: '' });
     setError('');

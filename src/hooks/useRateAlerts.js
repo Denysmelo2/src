@@ -7,7 +7,7 @@ import { trackEvent } from '@/lib/observability';
  * The signed-in person's rate alerts (src 0068): my_rate_alerts() gives
  * each with its store and today's rate (no platform). Adding, changing and
  * removing go straight to user_rate_alerts (RLS: own rows only; the
- * database enforces 1 alert free / 20 subscriber).
+ * database allows 20 per account, src 0069).
  * -> { alerts, loading, failed, add, change, remove, reload }
  *    add / change / remove return the Supabase error or null.
  */

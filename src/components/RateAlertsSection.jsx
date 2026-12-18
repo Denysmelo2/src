@@ -10,10 +10,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useRateAlerts } from '@/hooks/useRateAlerts';
-import { useSubscription } from '@/hooks/useSubscription';
-import { FREE_LIMIT, PRO_LIMIT, lastAlertText, levelText, parseLevel, todayText } from '@/lib/rateAlerts';
+import { ALERT_LIMIT, lastAlertText, levelText, parseLevel, todayText } from '@/lib/rateAlerts';
 
-function Row({ alert, isPro, counted, onChange, onRemove }) {
+function Row({ alert, onChange, onRemove }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(String(alert.threshold));
   const [error, setError] = useState('');
@@ -56,7 +55,6 @@ function Row({ alert, isPro, counted, onChange, onRemove }) {
         <p className="text-xs text-muted-foreground">
           {last || 'Hasn’t gone off yet'}
           {alert.is_active && alert.is_above ? ' · waiting for the rate to drop below and come back' : ''}
-          {!isPro && !counted ? ' · not checked: free accounts have 1 alert' : ''}
         </p>
       </div>
       <div className="flex items-center gap-2">
@@ -78,8 +76,6 @@ function Row({ alert, isPro, counted, onChange, onRemove }) {
 
 export function RateAlertsSection() {
   const { alerts, loading, failed, change, remove } = useRateAlerts();
-  const { isPremium, isAdmin } = useSubscription();
-  const isPro = Boolean(isPremium || isAdmin);
   const location = useLocation();
   // /alerts#rate-alerts (the emails' "Manage your alerts", the store
   // page's link) scrolls here once the list has loaded.
@@ -88,9 +84,6 @@ export function RateAlertsSection() {
     document.getElementById('rate-alerts')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [loading, location.hash]);
   if (failed) return null;
-  const limit = isPro ? PRO_LIMIT : FREE_LIMIT;
-  // A free account's oldest active alert is the one the morning run checks.
-  const countedId = alerts.filter((a) => a.is_active)[0]?.id;
 
   return (
     <Card id="rate-alerts" className="scroll-mt-24">
@@ -100,7 +93,7 @@ export function RateAlertsSection() {
           Rate alerts
         </CardTitle>
         <CardDescription>
-          We email you the morning a store reaches your rate, once per rise. {alerts.length} of {limit} used.
+          We email you the morning a store reaches your rate, once per rise. {alerts.length} of {ALERT_LIMIT} used.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -113,21 +106,13 @@ export function RateAlertsSection() {
         ) : (
           <ul className="divide-y divide-border">
             {alerts.map((a) => (
-              <Row key={a.id} alert={a} isPro={isPro} counted={isPro || a.id === countedId} onChange={change} onRemove={remove} />
+              <Row key={a.id} alert={a} onChange={change} onRemove={remove} />
             ))}
           </ul>
         )}
-        {!isPro && alerts.length >= FREE_LIMIT && (
-          <div className="mt-3 rounded-lg border border-border bg-muted/40 p-3 text-sm space-y-2">
-            <p>Free accounts have {FREE_LIMIT} rate alert. Start your free trial for up to {PRO_LIMIT}.</p>
-            <Button asChild size="sm">
-              <Link to="/pricing">Start your free trial</Link>
-            </Button>
-          </div>
-        )}
-        {isPro && alerts.length >= PRO_LIMIT && (
+        {alerts.length >= ALERT_LIMIT && (
           <p className="mt-3 text-sm text-muted-foreground">
-            You have {PRO_LIMIT} rate alerts, the most an account can have. Remove one to add another.
+            You have {ALERT_LIMIT} rate alerts, the most an account can have. Remove one to add another.
           </p>
         )}
       </CardContent>

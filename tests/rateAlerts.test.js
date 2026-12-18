@@ -74,7 +74,7 @@ test('plan: one email per person with every alert that went off; re-arm the ones
   assert.deepEqual(p.rearm, [A3]);
 });
 
-test('plan: already above stays quiet; emails off changes nothing; a free account counts its oldest alert only', () => {
+test('plan: already above stays quiet; emails off changes nothing; a free account counts every alert', () => {
   assert.equal(planAlerts([alert({ is_above: true })], RATES).emails.length, 0);
   const off = planAlerts([alert({ emails_on: false }), alert({ id: A3, emails_on: false, kind: 'avios', threshold: 7, is_above: true })], RATES);
   assert.deepEqual([off.emails.length, off.rearm.length, off.emailsOff], [0, 0, 2]);
@@ -85,8 +85,7 @@ test('plan: already above stays quiet; emails off changes nothing; a free accoun
     ],
     RATES
   );
-  assert.deepEqual(free.emails.map((e) => [e.version, e.fired.map((f) => f.storeName)]), [['free', ['Boots']]]);
-  assert.equal(free.notCounted, 1);
+  assert.deepEqual(free.emails.map((e) => [e.version, e.fired.map((f) => f.storeName)]), [['free', ['Boots', 'Argos']]]);
 });
 
 test('subject: one alert names the store, the rate and the level; more than one counts them', () => {

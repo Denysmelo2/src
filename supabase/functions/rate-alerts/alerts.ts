@@ -12,8 +12,8 @@
 //     the platform and "See the best route" (the store page);
 //   * 'free': store, today's rate and the level only (no platform, no
 //     route, as the free daily email), and the free-trial button.
-// An account that does not subscribe has 1 alert (0068); if it kept more
-// from a trial, only its oldest active one counts.
+// Every account has up to 20 alerts and every active one is checked
+// (owner, 18/12/2026; src 0069).
 //
 // Pure: tests/rateAlerts.test.js runs this file under plain Node.
 
@@ -104,7 +104,6 @@ export function planAlerts(rows: AlertRow[], rates: RateRow[]) {
   const emails: UserPlan[] = [];
   const rearm: string[] = [];
   let emailsOff = 0;
-  let notCounted = 0;
   for (const [userId, list] of byUser) {
     const first = list[0];
     if (!first.emails_on) {
@@ -113,10 +112,8 @@ export function planAlerts(rows: AlertRow[], rates: RateRow[]) {
       continue;
     }
     const sorted = [...list].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || a.id.localeCompare(b.id));
-    const counted = first.can_see_pro ? sorted : sorted.slice(0, 1);
-    notCounted += sorted.length - counted.length;
     const fired: Fired[] = [];
-    for (const a of counted) {
+    for (const a of sorted) {
       const threshold = num(a.threshold);
       if (threshold == null || threshold <= 0) continue;
       const today = todayFor(a.kind, byStore.get(a.store_id));
@@ -128,7 +125,7 @@ export function planAlerts(rows: AlertRow[], rates: RateRow[]) {
       emails.push({ userId, email: first.email, name: first.name, version: first.can_see_pro ? 'pro' : 'free', fired });
     }
   }
-  return { emails, rearm, emailsOff, notCounted };
+  return { emails, rearm, emailsOff };
 }
 
 /** "10%", "up to 10%", "8 Avios per £1". */
