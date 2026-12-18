@@ -32,7 +32,7 @@ const POINT_LABELS_BY_PROGRAM = [
   { match: /amex|membership/i, unit: 'MR points' },
 ];
 
-function pointUnitLabel(programName) {
+export function pointUnitLabel(programName) {
   const hit = POINT_LABELS_BY_PROGRAM.find((row) => row.match.test(programName || ''));
   return hit ? hit.unit : 'points';
 }

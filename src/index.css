@@ -27,6 +27,12 @@
   --input: 220 13% 91%;
   --ring: 263 96% 64%;
   --radius: 0.75rem;
+  /* Chart lines (Rate history), in this order. Validated for colour
+     blindness on white; the page also names every line in a legend. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
 }
 
 .dark {
@@ -49,6 +55,10 @@
   --border: 240 6% 22%;
   --input: 240 6% 22%;
   --ring: 263 96% 70%;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
 }
 
 /* ─── Reading-friendly themes (dyslexia-supportive) ────────────────
