@@ -50,6 +50,7 @@ import { platformLabel } from '@/lib/platformNames';
 import { StudentBadge } from '@/components/StudentBadge';
 import { studentOffersForStore } from '@/lib/studentDiscount';
 import { StudentOfferInfo } from '@/components/StudentOfferInfo';
+import { RateHistory } from '@/components/RateHistory';
 
 // 2026-05-18: collapsed from 5 tabs to 2 per Bárbara's UX feedback —
 // "as pessoas não gostam de pensar, querem a resposta pronta". The
@@ -561,6 +562,11 @@ function StoreDetailPage() {
         </div>
 
         <div role="tabpanel">{renderTabBody()}</div>
+
+        {/* How this store's rates moved since June (handover 18/12/2026). */}
+        <div className="mt-8">
+          <RateHistory store={store} routes={strategies.slice(0, 5)} />
+        </div>
       </div>
     </>
   );
