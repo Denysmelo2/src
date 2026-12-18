@@ -3,7 +3,7 @@
 // is a good time to buy. Plain SVG, no chart library. Percentages and
 // points per £1 never share an axis: points get their own small chart.
 //
-// The numbers come from store_rate_history (migration 0064) through
+// The numbers come from store_rate_history (migrations 0064, 0065) through
 // hooks/useStoreRateHistory.js; the sums live in lib/rateHistory.js.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -33,9 +33,11 @@ import {
 // (validated with the dataviz palette check, 18/12/2026).
 const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)'];
 
+// Every rate change is recorded from December 2026 (rate_changes, 0065);
+// before that only boosts were.
 const FOOTNOTE =
-  'History starts on 1 June 2026. A change is recorded when a rate is boosted or moves during a boost; ' +
-  'other changes show up as today\u2019s rate.';
+  'History starts on 1 June 2026. Until December 2026 only boosts were recorded, ' +
+  'so older lines can miss changes made outside a boost.';
 
 /** Every day from `from` to `to`, inclusive. */
 function dayList(from, to) {
