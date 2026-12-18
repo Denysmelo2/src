@@ -45,9 +45,36 @@ export function initPwa() {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     });
   }
+  // Opening the app clears the number on its icon (handover 18/12/2026 (h)).
+  clearWaitingNotices();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') clearWaitingNotices();
+  });
   const from = pushClickFrom(window.location.search);
   if (from) trackEvent('push_click', { kind: from });
   if (/[?&]source=pwa(&|$)/.test(window.location.search)) trackEvent('pwa_open', {});
+}
+
+/** The app is open: no number on the icon, no SnapGain notice left in the
+ *  tray, and the service worker forgets the ones it counted (iOS keeps that
+ *  count itself, see public/sw.js). Quiet where any of it isn't supported. */
+export function clearWaitingNotices() {
+  if (typeof navigator === 'undefined') return;
+  try {
+    navigator.clearAppBadge?.()?.catch?.(() => {});
+  } catch (e) {
+    // no Badging API
+  }
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker
+    .getRegistration()
+    .then((reg) => {
+      if (!reg) return;
+      reg.active?.postMessage({ type: 'app-open' });
+      if (typeof reg.getNotifications !== 'function') return;
+      return reg.getNotifications().then((list) => list.forEach((n) => n.close()));
+    })
+    .catch(() => {});
 }
 
 /** Subscribe to "can show the install button" changes. -> unsubscribe */

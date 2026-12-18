@@ -134,12 +134,13 @@ export function boostNotice(boosts: Boost[], version: 'pro' | 'free'): Notice | 
   };
 }
 
-/** The "Send a test" notice. */
-export function testNotice(): Notice {
+/** The "Send a test" notice. Its tag carries the time (handover 18h), so two
+ *  tests are two notices in the tray and the app icon shows 2, not 1. */
+export function testNotice(now: number = Date.now()): Notice {
   return {
     title: 'SnapGain alerts are on',
     body: 'This is a test. Boosts on your favourites and your rate alerts will arrive like this.',
     url: '/alerts?from=push_test',
-    tag: 'test',
+    tag: `test-${now}`,
   };
 }
