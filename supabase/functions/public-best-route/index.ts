@@ -2,16 +2,17 @@
 // store" (handover 17/12/2026, part B).
 //
 // A visitor with no login can't read the offer tables since 0062. This
-// function reads them with the service role and sends back ONE store's
-// best route for a £50 example (platforms in order, £, %, the first
-// platform's link) and how many other routes exist (0..3). Never the
-// other routes, never the tables.
+// function reads them with the service role and sends back ONE route of a
+// store for a £50 example (platforms in order, £, %, the first platform's
+// link): since 18/12/2026 (f) the 3rd best, never one with NX Rewards,
+// plus how many better routes exist (`locked`, 0..2). Never the better
+// routes, never NX, never the tables.
 //
 // The route comes from engine.js, a bundle of src/lib/publicBestRoute.js
 // and the /compare engine (npm run build:edge). Deploy BOTH files.
 //
 // Request:  POST { "store_id": "<uuid>" }
-// Response: 200 { store, amount, route, others }  |  404 { error }  |  400 { error }
+// Response: 200 { store, amount, route, rank, locked }  |  404 { error }  |  400 { error }
 //
 // verify_jwt = false (supabase/config.toml): the site calls it with the
 // publishable key, which is not a JWT; there is nothing private here.

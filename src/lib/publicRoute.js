@@ -57,6 +57,39 @@ export function publicRouteView(item, amount = PUBLIC_EXAMPLE_GBP) {
   return view;
 }
 
+/** 3 -> "3rd", 4 -> "4th", 11 -> "11th", 22 -> "22nd". */
+export function ordinal(n) {
+  const k = Math.trunc(Number(n));
+  if (!Number.isFinite(k) || k < 1) return '';
+  const teen = k % 100 >= 11 && k % 100 <= 13;
+  const suffix = teen ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[k % 10] || 'th';
+  return `${k}${suffix}`;
+}
+
+/** "2 better routes at Currys" / "1 better route at Currys". */
+export function lockedTitle(locked, storeName, hasRoute) {
+  const n = Number(locked) || 0;
+  const noun = n === 1 ? 'route' : 'routes';
+  return hasRoute ? `${n} better ${noun} at ${storeName}` : `We found ${n} ${noun} at ${storeName}`;
+}
+
+/**
+ * The public-best-route answer as the landing page uses it:
+ * { route, rank, locked }. An answer from the old function (no `rank`:
+ * its route was the best one, NX included) shows no route, only the
+ * locked count, so the page and the function can go live in any order.
+ */
+export function readPublicAnswer(data) {
+  if (!data) return { route: null, rank: null, locked: 0 };
+  const cap = (n) => Math.max(0, Math.min(2, Math.trunc(Number(n)) || 0));
+  if (data.rank == null && !('locked' in data)) {
+    return { route: null, rank: null, locked: cap((data.route ? 1 : 0) + (Number(data.others) || 0)) };
+  }
+  const rank = Number(data.rank);
+  const route = data.route && rank >= 1 ? data.route : null;
+  return { route, rank: route ? rank : null, locked: cap(data.locked) };
+}
+
 /** The store ids saved in `storage` (a Storage-like object); [] on any error. */
 export function readViewedStores(storage) {
   try {
