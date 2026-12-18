@@ -77,6 +77,7 @@ export function todayFor(kind: string, r: RateRow | undefined): Today | null {
 
 export type Fired = {
   alertId: string;
+  storeId?: string;
   storeName: string;
   storeSlug: string | null;
   kind: string;
@@ -118,7 +119,7 @@ export function planAlerts(rows: AlertRow[], rates: RateRow[]) {
       if (threshold == null || threshold <= 0) continue;
       const today = todayFor(a.kind, byStore.get(a.store_id));
       const d = decide(threshold, Boolean(a.is_above), today?.rate ?? null);
-      if (d === 'fire') fired.push({ alertId: a.id, storeName: a.store_name, storeSlug: a.store_slug, kind: a.kind, threshold, today: today! });
+      if (d === 'fire') fired.push({ alertId: a.id, storeId: a.store_id, storeName: a.store_name, storeSlug: a.store_slug, kind: a.kind, threshold, today: today! });
       else if (d === 'rearm') rearm.push(a.id);
     }
     if (fired.length) {
@@ -149,6 +150,31 @@ export function subjectFor(fired: Fired[]): string {
     return `${f.storeName} is paying ${rateText(f.kind, f.today.rate, f.today.upTo)} today (your alert: ${levelText(f.kind, f.threshold)})`;
   }
   return `${fired.length} of your rate alerts went off today`;
+}
+
+/** The push notice that goes with the email (src 0070): the email's
+ *  subject as the title; subscribers also see where the rate comes from.
+ *  The tap opens the store page (one alert) or /alerts (more). */
+export function alertNotice(fired: Fired[], version: 'pro' | 'free'): { title: string; body: string; url: string; tag: string } | null {
+  if (!fired.length) return null;
+  const pro = version === 'pro';
+  if (fired.length === 1) {
+    const f = fired[0];
+    return {
+      title: subjectFor(fired),
+      body: pro ? `${rateText(f.kind, f.today.rate, f.today.upTo)} ${sourceText(f)}. Tap to see the best route.` : 'Tap to see the store.',
+      url: f.storeSlug || f.storeId ? `/store/${encodeURIComponent(f.storeSlug || f.storeId!)}?from=push_rate_alert` : '/alerts?from=push_rate_alert#rate-alerts',
+      tag: 'rate-alert',
+    };
+  }
+  const shown = fired.slice(0, 3).map((f) => `${f.storeName} ${rateText(f.kind, f.today.rate, f.today.upTo)}`);
+  const more = fired.length - shown.length;
+  return {
+    title: subjectFor(fired),
+    body: `${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`,
+    url: '/alerts?from=push_rate_alert#rate-alerts',
+    tag: 'rate-alert',
+  };
 }
 
 const PURPLE = '#7c3aed';

@@ -1,0 +1,16 @@
+{
+  "name": "SnapGain",
+  "short_name": "SnapGain",
+  "description": "The best cashback, gift-card and Avios route for every UK store, with alerts when your stores are boosted.",
+  "id": "/home",
+  "start_url": "/home?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#7c3aed",
+  "background_color": "#ffffff",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

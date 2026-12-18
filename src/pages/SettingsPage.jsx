@@ -44,6 +44,7 @@ import { notifyPrefsChanged } from '@/hooks/useUserPrefs';
 import { applyDisplaySettings } from '@/lib/displaySettings';
 import { cn } from '@/lib/utils';
 import { useEmailPrefs } from '@/hooks/useEmailPrefs';
+import { PushAlertsCard } from '@/components/PushAlertsCard';
 import { ALL_OFF, EMAIL_CHOICES, emailChoice, choicePatch } from '@/lib/emailPrefs';
 import { useTranslation } from '@/lib/i18n';
 
@@ -243,7 +244,7 @@ function SettingsPage() {
               everything (the default: favourites on top, then boosts, top
               stores, a strategy and a tip), only the favourite stores, or
               off. Students have a switch of their own. At the top: it is
-              the only notification SnapGain sends. */}
+              the email SnapGain sends every day (phone alerts: PushAlertsCard below). */}
         <Card id="daily-email" className="scroll-mt-24 border-primary/30">
           <span id="boost-email" className="block -mt-24 pt-24" aria-hidden="true" />
           <CardHeader className="pb-3">
@@ -295,6 +296,9 @@ function SettingsPage() {
             </Link>
           </CardContent>
         </Card>
+
+        {/* ─── Phone alerts (src 0070, handover 18/12/2026 (e)) ──── */}
+        <PushAlertsCard id="phone-alerts" />
 
         {/* ─── Subscription ────────────────────────────────────── */}
         <Card>

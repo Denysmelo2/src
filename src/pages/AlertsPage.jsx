@@ -22,6 +22,7 @@ import { resolveOpenUrl } from '@/lib/affiliateLinks';
 import { ReferralNote } from '@/components/ReferralCode';
 import { platformLabel } from '@/lib/platformNames';
 import { RateAlertsSection } from '@/components/RateAlertsSection';
+import { PushAlertsCard } from '@/components/PushAlertsCard';
 
 function fmtTimeAgo(iso) {
   if (!iso) return null;
@@ -91,6 +92,9 @@ function AlertsPage() {
 
         {/* "Alert me when Boots pays 8% or more" (src 0068). */}
         <RateAlertsSection />
+
+        {/* Boosts and rate alerts on the phone (src 0070). */}
+        <PushAlertsCard id="phone-alerts" />
 
         {loading ? (
           <Card>
