@@ -143,3 +143,11 @@ test('rate alert push: the email subject as the title; free has no platform; sev
 test('the test notice opens /alerts', () => {
   assert.equal(testNotice().url, '/alerts?from=push_test');
 });
+
+test('each test notice has its own tag, so two tests are two notices', () => {
+  const a = testNotice(1766090000000);
+  const b = testNotice(1766090005000);
+  assert.equal(a.tag, 'test-1766090000000');
+  assert.notEqual(a.tag, b.tag);
+  assert.match(testNotice().tag, /^test-\d+$/);
+});
