@@ -99,6 +99,22 @@ test('paying the most: best cashback per store, highest first, "up to" kept; boo
   assert.equal(payingMost(PAYING_ROWS, new Set(), 1).length, 1);
 });
 
+test('paying the most: only everyday stores (gift card, featured or favourite) when the set is given', () => {
+  const rows = [
+    { store_id: 'vpn', store_name: 'Some VPN', platform: 'quidco', rate: 75, conditions: 'Up to' }, // no gift card
+    { store_id: 'argos', store_name: 'Argos', platform: 'quidco', rate: 18, conditions: 'Up to' }, // gift card + featured
+    { store_id: 'fav', store_name: 'Favourite', platform: 'rakuten', rate: 6 }, // someone's favourite
+    { store_id: 'boosted', store_name: 'Boosted', platform: 'quidco', rate: 30 }, // in Boosted today
+  ];
+  const everyday = new Set(['argos', 'fav', 'boosted']);
+  assert.deepEqual(
+    payingMost(rows, new Set(['boosted']), 5, everyday).map((p) => [p.storeName, p.headline]),
+    [['Argos', 'up to 18%'], ['Favourite', '6%']]
+  );
+  assert.equal(payingMost(rows, new Set(), 5, new Set()).length, 0); // empty set: nothing qualifies
+  assert.equal(payingMost(rows).length, 4); // no set: as before
+});
+
 test('strategy of the day: rotates by London day; first sentence only', () => {
   const rows = [{ slug: 'a', title: 'A', description: 'First one. More.' }, { slug: 'b', title: 'B', description: 'Second.' }, { slug: 'c', title: 'C' }];
   const d1 = strategyOfDay(rows, '2026-12-18T10:00:00Z');

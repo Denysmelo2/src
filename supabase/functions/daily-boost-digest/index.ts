@@ -235,33 +235,81 @@ async function topBoostsToday(): Promise<FavouriteItem[]> {
   );
 }
 
-/** Paying the most today: the active stores with the highest fresh
- *  cashback rate, leaving out those already in "Boosted today". */
+/** Every value of `col` a query returns, reading page after page
+ *  (PostgREST hands back at most 1,000 rows at a time). */
+async function everyStoreId(label: string, query: () => any, col = 'store_id'): Promise<string[]> {
+  const out: string[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await query().range(from, from + 999);
+    if (error) {
+      console.error(`${label}:`, error.message);
+      break;
+    }
+    for (const r of data || []) if (r[col]) out.push(r[col]);
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
+/** The everyday stores "Paying the most today" may show: a gift card on
+ *  sale (active, read in the last 30 days, platform not retired), featured
+ *  on the site, or someone's favourite. Read once per run. */
+async function everydayStoreIds(): Promise<Set<string>> {
+  const fresh = new Date(Date.now() - STALE_DAYS * DAY).toISOString();
+  const lists = await Promise.all([
+    everyStoreId('gift card stores', () =>
+      supabase
+        .from('gift_card_offers')
+        .select('store_id')
+        .eq('is_active', true)
+        .gte('last_verified_at', fresh)
+        .not('platform', 'in', notRetired)
+        .order('id', { ascending: true })
+    ),
+    everyStoreId('featured stores', () => supabase.from('stores').select('id').eq('is_featured', true).order('id', { ascending: true }), 'id'),
+    everyStoreId('favourite stores', () =>
+      supabase.from('user_favourites').select('store_id').order('user_id', { ascending: true }).order('store_id', { ascending: true })
+    ),
+  ]);
+  return new Set(lists.flat());
+}
+
+/** Paying the most today: the active everyday stores with the highest
+ *  fresh cashback rate, leaving out those already in "Boosted today".
+ *  Reads the 300 highest rates; when fewer than PAYING_MAX stores are left
+ *  after the filter, the 1,000 highest. */
 async function payingToday(skipStoreIds: Set<string>): Promise<FavouriteItem[]> {
   const fresh = new Date(Date.now() - STALE_DAYS * DAY).toISOString();
-  const { data, error } = await supabase
-    .from('cashback_offers')
-    .select('store_id, platform, rate, rate_breakdown, conditions')
-    .eq('is_active', true)
-    .gte('last_verified_at', fresh)
-    .not('platform', 'in', notRetired)
-    .order('rate', { ascending: false })
-    .limit(300);
-  if (error) console.error('paying most:', error.message);
-  const rows = data || [];
-  const ids = [...new Set(rows.map((r: any) => r.store_id).filter(Boolean))];
+  const everyday = await everydayStoreIds();
   const stores = new Map<string, any>();
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data: s } = await supabase.from('stores').select('id, name, slug, is_active').in('id', ids.slice(i, i + 100));
-    for (const x of s || []) stores.set(x.id, x);
+  let list: FavouriteItem[] = [];
+  for (const limit of [300, 1000]) {
+    const { data, error } = await supabase
+      .from('cashback_offers')
+      .select('store_id, platform, rate, rate_breakdown, conditions')
+      .eq('is_active', true)
+      .gte('last_verified_at', fresh)
+      .not('platform', 'in', notRetired)
+      .order('rate', { ascending: false })
+      .limit(limit);
+    if (error) console.error('paying most:', error.message);
+    const rows = (data || []).filter((r: any) => everyday.has(r.store_id));
+    const ids = [...new Set(rows.map((r: any) => r.store_id))].filter((id) => !stores.has(id));
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data: s } = await supabase.from('stores').select('id, name, slug, is_active').in('id', ids.slice(i, i + 100));
+      for (const x of s || []) stores.set(x.id, x);
+    }
+    list = payingMost(
+      rows
+        .filter((r: any) => stores.has(r.store_id) && stores.get(r.store_id).is_active !== false)
+        .map((r: any) => ({ ...r, store_name: stores.get(r.store_id).name, store_slug: stores.get(r.store_id).slug })),
+      skipStoreIds,
+      PAYING_MAX,
+      everyday
+    );
+    if (list.length >= PAYING_MAX || (data || []).length < limit) break;
   }
-  return payingMost(
-    rows
-      .filter((r: any) => stores.has(r.store_id) && stores.get(r.store_id).is_active !== false)
-      .map((r: any) => ({ ...r, store_name: stores.get(r.store_id).name, store_slug: stores.get(r.store_id).slug })),
-    skipStoreIds,
-    PAYING_MAX
-  );
+  return list;
 }
 
 /** Today's strategy (the playbook's order, one a day) and every tip. */
