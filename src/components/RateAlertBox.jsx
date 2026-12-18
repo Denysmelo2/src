@@ -11,7 +11,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useRateAlerts } from '@/hooks/useRateAlerts';
-import { useSubscription } from '@/hooks/useSubscription';
 import { levelText, limitInfo, parseLevel, todayText } from '@/lib/rateAlerts';
 
 const KINDS = [
@@ -21,16 +20,7 @@ const KINDS = [
 
 function LimitNote({ info }) {
   if (!info) return null;
-  return (
-    <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm space-y-2">
-      <p>{info.text}</p>
-      {info.trial && (
-        <Button asChild size="sm">
-          <Link to="/pricing">Start your free trial</Link>
-        </Button>
-      )}
-    </div>
-  );
+  return <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm">{info.text}</div>;
 }
 
 /** One existing alert: "Alert on at 8% · Edit · Remove", or its edit form. */
@@ -99,8 +89,6 @@ function AlertLine({ alert, onChange, onRemove }) {
  */
 export function RateAlertBox({ store, suggested, hasAvios }) {
   const { alerts, loading, failed, add, change, remove } = useRateAlerts();
-  const { isPremium, isAdmin } = useSubscription();
-  const isPro = Boolean(isPremium || isAdmin);
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState({ pct: '', avios: '' });
   const [error, setError] = useState('');
@@ -114,7 +102,7 @@ export function RateAlertBox({ store, suggested, hasAvios }) {
   if (!store?.id || loading || failed) return null;
 
   const start = () => {
-    const before = limitInfo({ count: alerts.length, isPro });
+    const before = limitInfo({ count: alerts.length });
     if (before) return setLimit(before);
     setValues({ pct: suggested?.pct ? String(suggested.pct) : '', avios: '' });
     setError('');

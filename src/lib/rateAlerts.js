@@ -1,11 +1,11 @@
-// Rate alerts on the site (handover 18/12/2026 (d); src 0068): the
+// Rate alerts on the site (handover 18/12/2026 (d); src 0068, 0069): the
 // suggested level, how an alert reads, and what to say when the limit is
 // reached. Pure: tests/rateAlertsUi.test.js.
 
 import { bestSeen, daysBefore, sliceFrom } from '@/lib/rateHistory';
 
-export const FREE_LIMIT = 1;
-export const PRO_LIMIT = 20;
+/** Every account, subscriber or not (owner, 18/12/2026; src 0069). */
+export const ALERT_LIMIT = 20;
 
 const round2 = (x) => Math.round(x * 100) / 100;
 
@@ -52,17 +52,14 @@ export function parseLevel(kind, raw) {
 }
 
 /**
- * The database's answer when the limit is reached (0068's trigger) ->
- * { text, trial } (trial: offer the free trial), or null for other errors.
- * Also used before trying, with the count the page already has.
+ * The database's answer when the limit is reached (0069's trigger) ->
+ * { text, trial: false }, or null for other errors. Also used before
+ * trying, with the count the page already has.
  */
-export function limitInfo({ error, count, isPro } = {}) {
+export function limitInfo({ error, count } = {}) {
   const hint = error?.hint || '';
-  if (hint === 'rate_alert_limit_free' || (!error && !isPro && count >= FREE_LIMIT)) {
-    return { text: `Free accounts have ${FREE_LIMIT} rate alert. Start your free trial for up to ${PRO_LIMIT}.`, trial: true };
-  }
-  if (hint === 'rate_alert_limit_pro' || (!error && isPro && count >= PRO_LIMIT)) {
-    return { text: `You have ${PRO_LIMIT} rate alerts, the most an account can have. Remove one to add another.`, trial: false };
+  if (hint.startsWith('rate_alert_limit') || (!error && count >= ALERT_LIMIT)) {
+    return { text: `You have ${ALERT_LIMIT} rate alerts, the most an account can have. Remove one to add another.`, trial: false };
   }
   return null;
 }

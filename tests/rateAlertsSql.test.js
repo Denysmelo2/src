@@ -1,4 +1,4 @@
-// Migration 0068 (rate alerts) on a real Postgres, with made-up users and
+// Migrations 0068 + 0069 (rate alerts) on a real Postgres, with made-up users and
 // stores (handover 18/12/2026 (d), "Testes").
 //
 // Runs only when PG_TEST_URL points at a Postgres server where this user
@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 
 const BASE = process.env.PG_TEST_URL;
 const MIGRATION = readFileSync(new URL('../supabase/migrations/0068_rate_alerts.sql', import.meta.url), 'utf8');
+const MIGRATION_0069 = readFileSync(new URL('../supabase/migrations/0069_rate_alerts_everyone_nx.sql', import.meta.url), 'utf8');
 const DB = `sg_rate_alerts_test_${process.pid}`;
 
 const urlFor = (db) => {
@@ -50,6 +51,8 @@ const PRO = '00000000-0000-0000-0000-0000000000a1';
 const OTHER = '00000000-0000-0000-0000-0000000000f2';
 const BOOTS = '00000000-0000-0000-0000-00000000000b';
 const VPN = '00000000-0000-0000-0000-00000000000c';
+const NX_NEW = '00000000-0000-0000-0000-00000000000d'; // in the NX network, no NX row yet
+const NX_DROPPED = '00000000-0000-0000-0000-00000000000e'; // NX row turned off
 const STORES = Array.from({ length: 22 }, (_, i) => `00000000-0000-0000-0001-${String(i).padStart(12, '0')}`);
 
 const SCHEMA = `
@@ -64,7 +67,7 @@ create function auth.uid() returns uuid language sql stable as
   $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant usage on schema auth to anon, authenticated, service_role;
 grant execute on function auth.uid() to anon, authenticated, service_role;
-create table public.stores (id uuid primary key, name text, slug text);
+create table public.stores (id uuid primary key, name text, slug text, in_nx_network boolean default false);
 create table public.user_profiles (user_id uuid, subscription_status text, trial_end timestamptz, role text);
 create table public.user_notification_prefs (user_id uuid primary key, daily_email_enabled boolean default true);
 create table public.cashback_offers (id serial primary key, store_id uuid, platform text, rate numeric,
@@ -82,14 +85,18 @@ insert into public.user_profiles values ('${FREE}', null, null, 'user'), ('${PRO
 insert into public.user_notification_prefs (user_id) values ('${FREE}');
 alter table public.user_notification_prefs add column if not exists rate_alert_email_enabled boolean not null default true;
 update public.user_notification_prefs set rate_alert_email_enabled = false where user_id = '${FREE}';
-insert into public.stores values ('${BOOTS}', 'Boots', 'boots'), ('${VPN}', 'Some VPN', 'some-vpn');
-insert into public.stores select s, 'Store ' || s, null from unnest(array['${STORES.join("','")}']::uuid[]) s;
+insert into public.stores values ('${BOOTS}', 'Boots', 'boots', true), ('${VPN}', 'Some VPN', 'some-vpn', false),
+  ('${NX_NEW}', 'NX New', 'nx-new', true), ('${NX_DROPPED}', 'NX Dropped', 'nx-dropped', true);
+insert into public.stores select s, 'Store ' || s, null, false from unnest(array['${STORES.join("','")}']::uuid[]) s;
 insert into public.cashback_offers (store_id, platform, rate, conditions, rate_breakdown, is_active, last_verified_at) values
   ('${BOOTS}', 'quidco', 6, null, null, true, now()),
   ('${BOOTS}', 'topcashback', 15, null, null, true, now()),
   ('${BOOTS}', 'rakuten', 9, 'Up to', null, true, now() - interval '40 days'),
   ('${BOOTS}', 'nx rewards', 10, null, null, true, now()),
-  ('${VPN}', 'quidco', 70, 'Up to', null, true, now());
+  ('${VPN}', 'quidco', 70, 'Up to', null, true, now()),
+  ('${NX_NEW}', 'quidco', 4, null, null, true, now()),
+  ('${NX_DROPPED}', 'NX Rewards', 10, null, null, false, now()),
+  ('${NX_DROPPED}', 'quidco', 3, null, null, true, now());
 insert into public.gift_card_offers (store_id, platform, discount_pct, is_active, last_verified_at) values
   ('${BOOTS}', 'jamdoughnut', 4, true, now()),
   ('${BOOTS}', 'everup', 12, true, now() - interval '31 days');
@@ -107,6 +114,8 @@ before(() => {
   sql(SCHEMA);
   sql(MIGRATION);
   sql(MIGRATION); // a second run changes nothing
+  sql(MIGRATION_0069);
+  sql(MIGRATION_0069);
   sql(FIXTURES);
 });
 
@@ -126,13 +135,28 @@ test('store_best_rates: the best fresh % (retired and stale out), up to, Avios',
   ]);
 });
 
+test('store_best_rates: NX 10% for an NX-network store with no NX row yet, not for one NX dropped (0069)', { skip }, () => {
+  const rows = sql(`select store_id, best_pct, pct_platform, pct_offer_table
+                      from public.store_best_rates(array['${NX_NEW}', '${NX_DROPPED}', '${BOOTS}']::uuid[]) order by store_id;`);
+  assert.deepEqual(rows, [
+    [BOOTS, '10', 'nx rewards', 'cashback'], // the robot's row, not a second one
+    [NX_NEW, '10', 'NX Rewards', 'cashback'],
+    [NX_DROPPED, '3', 'quidco', 'cashback'],
+  ]);
+});
+
 test('store_best_rates: service role only', { skip }, () => {
   assert.throws(() => sql(`select * from public.store_best_rates(array['${BOOTS}']::uuid[]);`, { user: FREE }), /permission denied/);
 });
 
-test('a free account has 1 alert; the second is refused with the trial message', { skip }, () => {
+test('a free account has up to 20 alerts too (0069)', { skip }, () => {
   add(FREE, BOOTS, 8);
-  assert.throws(() => add(FREE, VPN, 50), /Free accounts have 1 rate alert\. Start your free trial for up to 20\./);
+  add(FREE, VPN, 50);
+  for (let i = 0; i < 18; i++) add(FREE, STORES[i], 5);
+  assert.throws(() => add(FREE, STORES[18], 5), /You have 20 rate alerts, the most an account can have/);
+  assert.deepEqual(sql(`select count(*) from public.user_rate_alerts where user_id = '${FREE}';`), [['20']]);
+  // Back to Boots only, for the tests below.
+  sql(`delete from public.user_rate_alerts where user_id = '${FREE}' and store_id <> '${BOOTS}';`, { user: FREE });
   assert.deepEqual(sql(`select count(*) from public.user_rate_alerts where user_id = '${FREE}';`), [['1']]);
   // Adding an alert turns its email back on after "Turn off all emails".
   assert.deepEqual(sql(`select rate_alert_email_enabled from public.user_notification_prefs where user_id = '${FREE}';`), [['t']]);

@@ -8,7 +8,7 @@ import { register } from 'node:module';
 
 register('./helpers/aliasLoader.mjs', import.meta.url);
 const { groupSeries } = await import('../src/lib/rateHistory.js');
-const { suggestedLevels, parseLevel, levelText, todayText, limitInfo, lastAlertText, FREE_LIMIT, PRO_LIMIT } = await import('../src/lib/rateAlerts.js');
+const { suggestedLevels, parseLevel, levelText, todayText, limitInfo, lastAlertText, ALERT_LIMIT } = await import('../src/lib/rateAlerts.js');
 
 const TODAY = '2026-12-18';
 const ROWS = [
@@ -46,18 +46,15 @@ test('how an alert reads', () => {
   assert.equal(lastAlertText(null), null);
 });
 
-test('limits: 1 free (with the trial), 20 subscriber (message only)', () => {
-  assert.equal(FREE_LIMIT, 1);
-  assert.equal(PRO_LIMIT, 20);
-  assert.deepEqual(limitInfo({ count: 1, isPro: false }), {
-    text: 'Free accounts have 1 rate alert. Start your free trial for up to 20.',
-    trial: true,
+test('limit: 20 alerts for every account (0069), message only', () => {
+  assert.equal(ALERT_LIMIT, 20);
+  assert.equal(limitInfo({ count: 19 }), null);
+  assert.deepEqual(limitInfo({ count: 20 }), {
+    text: 'You have 20 rate alerts, the most an account can have. Remove one to add another.',
+    trial: false,
   });
-  assert.equal(limitInfo({ count: 0, isPro: false }), null);
-  assert.equal(limitInfo({ count: 19, isPro: true }), null);
-  assert.equal(limitInfo({ count: 20, isPro: true }).trial, false);
-  // The database's answer (0068's trigger).
-  assert.equal(limitInfo({ error: { hint: 'rate_alert_limit_free', message: 'x' } }).trial, true);
+  // The database's answer (0069's trigger; 0068's free hint still reads as the limit).
   assert.equal(limitInfo({ error: { hint: 'rate_alert_limit_pro', message: 'x' } }).trial, false);
+  assert.equal(limitInfo({ error: { hint: 'rate_alert_limit_free', message: 'x' } }).trial, false);
   assert.equal(limitInfo({ error: { message: 'network' } }), null);
 });

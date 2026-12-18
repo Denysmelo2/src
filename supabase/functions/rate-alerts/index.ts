@@ -142,7 +142,6 @@ Deno.serve(async (req) => {
     fired: plan.emails.reduce((n, e) => n + e.fired.length, 0),
     rearmed: plan.rearm.length,
     emails_off: plan.emailsOff,
-    not_counted_free_limit: plan.notCounted,
     sent: 0,
     failed: 0,
     dry_run: dryRun,
