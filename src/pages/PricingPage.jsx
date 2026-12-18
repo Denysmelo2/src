@@ -11,6 +11,7 @@ import { useSubscription } from '@/hooks/useSubscription';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { toast } from '@/components/ui/use-toast';
 import { MONTHLY, YEARLY, YEARLY_SAVING, TWELVE_MONTHLY } from '@/config/pricing';
+import { trackEvent } from '@/lib/observability';
 
 // A Stripe subscription that still exists and bills. Mirrors the server's
 // check in create-checkout-session (which answers 409 already_subscribed).
@@ -126,6 +127,12 @@ function PricingPage() {
     setHighlightConsent(true);
     consentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, []);
+
+  // A click on "Start your free trial" in a free rate-alert email (src 0068).
+  const fromRateAlert = searchParams.get('from') === 'rate_alert';
+  useEffect(() => {
+    if (fromRateAlert) trackEvent('rate_alert_email_click', { version: 'free' });
+  }, [fromRateAlert]);
 
   // Banner state: "subscribe=required" comes from ProtectedRoute when a
   // non-premium user tries to access a gated route.

@@ -34,8 +34,9 @@
 //   * no empty email (status 'skipped_empty'): the strategy and the tip
 //     are there every day, so only when those tables are empty and there
 //     is nothing else;
-//   * the summary warns when there are more than 80 candidates: Resend's
-//     free plan sends 100 emails a day;
+//   * the summary warns when there are more than 80 candidates, counting
+//     the rate-alert emails sent today (src 0068): Resend's free plan
+//     sends 100 emails a day;
 //   * at most one email in 20 hours;
 //   * every email can be switched off without signing in: signed links to
 //     the site's /email/unsubscribe page, and the List-Unsubscribe header
@@ -397,8 +398,19 @@ Deno.serve(async (req) => {
   let recipients = (data || []) as Recipient[];
   if (onlyUser) recipients = recipients.filter((r) => r.user_id === onlyUser);
 
+  // Rate-alert emails already sent today (07:30, src 0068) count towards
+  // Resend's 100 a day too.
+  const { count: alertsToday } = await supabase
+    .from('boost_digest_log')
+    .select('id', { count: 'exact', head: true })
+    .eq('kind', 'rate_alert')
+    .eq('status', 'sent')
+    .gte('sent_at', new Date(Date.now() - 20 * 60 * 60 * 1000).toISOString());
+  const dayTotal = recipients.length + (alertsToday || 0);
+
   const summary = {
     candidates: recipients.length,
+    rate_alert_emails_today: alertsToday || 0,
     sent: 0,
     by_version: { favourites: 0, general: 0, free: 0 },
     skipped_empty: 0,
@@ -406,8 +418,8 @@ Deno.serve(async (req) => {
     skipped_recent: 0,
     failed: 0,
     dry_run: dryRun,
-    ...(recipients.length > VOLUME_WARNING
-      ? { warning: `${recipients.length} candidates: Resend's free plan sends 100 emails a day. Time to change plan.` }
+    ...(dayTotal > VOLUME_WARNING
+      ? { warning: `${recipients.length} candidates + ${alertsToday || 0} rate-alert emails today = ${dayTotal}: Resend's free plan sends 100 emails a day. Time to change plan.` }
       : {}),
   };
   const previews: Array<{ user_id: string; version: string; subject: string; favourites: number; student: number; top: number; paying: number; strategy: string | null; tip: number | null }> = [];

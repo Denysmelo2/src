@@ -2,7 +2,8 @@
 // 11/12/2026 (c), task 3; RFC 8058 one-click).
 //
 // token = base64url(HMAC-SHA256(secret, "<user_id>.<section>")), section
-// one of 'favourites' | 'student' | 'all'. The secret is the Edge
+// one of 'favourites' | 'student' | 'all', or 'alert:<alert id>' (0068:
+// "Turn off this alert" in a rate-alert email switches that alert off). The secret is the Edge
 // Function secret EMAIL_UNSUBSCRIBE_SECRET, used for nothing else. A token
 // only switches emails OFF, for one user and one section, so it has no
 // expiry: an old email's link must keep working.
@@ -11,7 +12,8 @@
 // runs this file under plain Node.
 
 export const SECTIONS = ['favourites', 'student', 'all'] as const;
-export type Section = (typeof SECTIONS)[number];
+export type EmailSection = (typeof SECTIONS)[number];
+export type Section = EmailSection | `alert:${string}`;
 
 const enc = new TextEncoder();
 
@@ -28,8 +30,17 @@ async function hmac(secret: string, msg: string): Promise<string> {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** 'alert:<id>' for one rate alert (0068). */
+export const alertSection = (alertId: string): Section => `alert:${String(alertId).toLowerCase()}`;
+
+/** The alert id of an 'alert:<id>' section, or null. */
+export function alertIdOf(s: unknown): string | null {
+  const m = /^alert:(.+)$/.exec(String(s ?? ''));
+  return m && UUID.test(m[1]) ? m[1].toLowerCase() : null;
+}
+
 export function isSection(s: unknown): s is Section {
-  return typeof s === 'string' && (SECTIONS as readonly string[]).includes(s);
+  return typeof s === 'string' && ((SECTIONS as readonly string[]).includes(s) || alertIdOf(s) != null);
 }
 
 /** The token for one user and one section. */
@@ -56,10 +67,19 @@ export async function unsubscribeQuery(secret: string, userId: string, section: 
 
 /** What each section switches off in user_notification_prefs. 'all' also
  *  turns the master switch off (0066: daily_email_enabled, the only one the
- *  recipient list reads). Emails since 0066 only link 'student' and 'all';
- *  'favourites' links in older emails still work (see email-unsubscribe). */
+ *  recipient list reads) and rate-alert emails (0068). Emails since 0066
+ *  only link 'student' and 'all'; 'favourites' links in older emails still
+ *  work (see email-unsubscribe). An 'alert:<id>' section changes no
+ *  preference: email-unsubscribe switches that one alert off. */
 export function prefsOff(section: Section): Record<string, boolean> {
   if (section === 'favourites') return { favourites_email_enabled: false, boost_email_enabled: false };
   if (section === 'student') return { student_email_enabled: false };
-  return { daily_email_enabled: false, favourites_email_enabled: false, boost_email_enabled: false, student_email_enabled: false };
+  if (section !== 'all') return {};
+  return {
+    daily_email_enabled: false,
+    favourites_email_enabled: false,
+    boost_email_enabled: false,
+    student_email_enabled: false,
+    rate_alert_email_enabled: false,
+  };
 }

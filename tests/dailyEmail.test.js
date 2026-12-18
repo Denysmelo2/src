@@ -325,7 +325,13 @@ test('switch-off token: valid for its user and section only', async () => {
   assert.deepEqual(prefsOff('student'), { student_email_enabled: false });
   assert.deepEqual(prefsOff('favourites'), { favourites_email_enabled: false, boost_email_enabled: false });
   // 0066: "Turn off all emails" turns the master switch off.
-  assert.deepEqual(prefsOff('all'), { daily_email_enabled: false, favourites_email_enabled: false, boost_email_enabled: false, student_email_enabled: false });
+  assert.deepEqual(prefsOff('all'), {
+    daily_email_enabled: false,
+    favourites_email_enabled: false,
+    boost_email_enabled: false,
+    student_email_enabled: false,
+    rate_alert_email_enabled: false,
+  });
 });
 
 test('the email escapes what it shows', () => {
