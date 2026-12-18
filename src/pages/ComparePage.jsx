@@ -219,11 +219,11 @@ function AllStoresPicker({ open, onClose, onSelect }) {
                     onSelect(s);
                     onClose();
                   }}
-                  className="w-full flex items-center gap-3 px-4 py-2 text-left hover:bg-muted focus:bg-muted focus:outline-none"
+                  className="w-full flex items-center gap-3 px-4 py-2.5 min-h-[44px] text-left hover:bg-muted focus:bg-muted focus:outline-none"
                 >
-                  <StoreLogo store={s} size="sm" />
+                  <StoreLogo store={s} size="md" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium truncate">{s.name}</div>
+                    <div className="text-sm font-medium leading-snug line-clamp-2 break-words">{s.name}</div>
                     {s.category?.[0] && (
                       <div className="text-xs text-muted-foreground capitalize truncate">
                         {String(s.category[0]).replace(/[-_]/g, ' ')}
@@ -387,21 +387,29 @@ function StoreAutocomplete({ value, onChange, selected, onSelect, onClear }) {
                   onChange(s.name);
                   setOpen(false);
                 }}
-                className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-muted focus:bg-muted focus:outline-none"
+                className="w-full flex items-center gap-3 px-3 py-3 min-h-[44px] text-left hover:bg-muted focus:bg-muted focus:outline-none"
               >
-                <StoreLogo store={s} size="sm" />
-                <div className="min-w-0">
-                  <div className="text-sm font-medium truncate flex items-center gap-2">
-                    <span className="truncate">{s.name}</span>
-                    {isStudent && <StudentBadge best={studentMap?.get(s.id)} />}
-                  </div>
-                  {hasNoOffers(s, live) ? (
-                    <div className="text-xs text-muted-foreground">No offers yet</div>
-                  ) : s.category?.[0] && (
-                    <div className="text-xs text-muted-foreground capitalize truncate">
-                      {String(s.category[0]).replace(/[-_]/g, ' ')}
-                    </div>
-                  )}
+                <StoreLogo store={s} size="md" />
+                <div className="min-w-0 flex-1">
+                  {/* Name up to 2 lines; the student badge on the line
+                      below, with the category (handover 18/12/2026 g). */}
+                  <div className="text-sm font-medium leading-snug line-clamp-2 break-words">{s.name}</div>
+                  {(() => {
+                    const badge = isStudent ? studentMap?.get(s.id) : null;
+                    const noOffers = hasNoOffers(s, live);
+                    const cat = s.category?.[0];
+                    if (!badge && !noOffers && !cat) return null;
+                    return (
+                      <div className="mt-0.5 flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                        {badge && <StudentBadge best={badge} className="max-w-full truncate" />}
+                        {noOffers ? (
+                          <span className="shrink-0">No offers yet</span>
+                        ) : (
+                          cat && <span className="min-w-0 capitalize truncate">{String(cat).replace(/[-_]/g, ' ')}</span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </button>
             ))
@@ -1114,10 +1122,10 @@ function BrowseByCategory({ onPickStore, amount }) {
                     <button
                       type="button"
                       onClick={() => onPickStore(s)}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-muted text-left transition-colors"
+                      className="w-full flex items-center gap-3 px-2 py-1.5 min-h-[44px] rounded-md hover:bg-muted text-left transition-colors"
                     >
-                      <StoreLogo store={s} size="xs" />
-                      <span className="text-sm font-medium truncate">
+                      <StoreLogo store={s} size="md" />
+                      <span className="text-sm font-medium leading-snug line-clamp-2 break-words">
                         {s.name}
                       </span>
                     </button>

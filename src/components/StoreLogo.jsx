@@ -71,7 +71,10 @@ export function StoreLogo({ store, size = 'md', className = '' }) {
       onError={() => setTierIndex((i) => i + 1)}
       className={cn(
         sizeClass,
-        'rounded-lg bg-white object-contain p-1 shrink-0 border',
+        'rounded-lg bg-white object-contain shrink-0 border',
+        // Small logos lose a quarter of their size to padding (handover
+        // 18/12/2026 g): a thinner frame on sm/md.
+        size === 'sm' || size === 'md' ? 'p-0.5' : 'p-1',
         className
       )}
     />
