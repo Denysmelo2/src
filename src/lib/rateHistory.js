@@ -5,9 +5,10 @@
 //   rate, boosts }. This file turns those rows into what the store page
 // shows: the lines, "Best seen", "Today vs best" and the boost count.
 //
-// What the history can and cannot say: the database writes an event when
-// a rate enters or leaves a boost, or moves during one. A change outside a
-// boost is only seen as today's rate (0064). The page says so.
+// What the history can and cannot say: until December 2026 the database
+// only wrote an event when a rate entered or left a boost, or moved during
+// one. From then on every change is recorded (rate_changes, 0065). The
+// page says so.
 
 import { platformLabel } from '@/lib/platformNames';
 import { pointUnitLabel } from '@/lib/strategies';

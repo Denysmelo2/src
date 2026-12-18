@@ -1,4 +1,4 @@
-// Migration 0064 (store_rate_history) on a real Postgres, with a few
+// Migrations 0064 (store_rate_history) and 0065 (rate_changes) on a real Postgres, with a few
 // made-up stores (handover 18/12/2026, "Testes").
 //
 // Runs only when PG_TEST_URL points at a Postgres server where this user
@@ -13,7 +13,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const BASE = process.env.PG_TEST_URL;
-const MIGRATION = readFileSync(new URL('../supabase/migrations/0064_store_rate_history.sql', import.meta.url), 'utf8');
+const read = (f) => readFileSync(new URL(`../supabase/migrations/${f}`, import.meta.url), 'utf8');
+const MIGRATIONS = [read('0064_store_rate_history.sql'), read('0065_rate_changes.sql')];
 const DB = `sg_rate_history_test_${process.pid}`;
 
 const urlFor = (db) => {
@@ -64,7 +65,10 @@ grant usage on schema public to anon, authenticated, service_role;
 grant select on all tables in schema public to anon, authenticated, service_role;
 `;
 
+// Loaded with triggers off (session_replication_role = replica), like
+// offers that were already there when 0065 is applied.
 const FIXTURES = `
+set session_replication_role = replica;
 insert into public.stores values ('${A}', 'Boots-like'), ('${B}', 'Flat'), ('${C}', 'Old');
 
 insert into public.cashback_offers (store_id, platform, rate, is_active, last_verified_at) values
@@ -87,6 +91,7 @@ insert into public.booster_events (store_id, platform, offer_table, event, old_r
   ('${A}', 'jamdoughnut', 'gift_card', 'entered_boost', 3, 4.5, ${at(30)}),
   ('${A}', 'topcashback', 'cashback', 'entered_boost', 2, 9, ${at(20)}),
   ('${A}', 'British Airways Avios', 'points', 'entered_boost', 6, 8, ${at(10)});
+set session_replication_role = origin;
 `;
 
 const enabled = Boolean(BASE);
@@ -95,8 +100,10 @@ before(() => {
   if (!enabled) return;
   sql(`drop database if exists ${DB}; create database ${DB};`, { url: BASE });
   sql(SCHEMA);
-  sql(MIGRATION);
-  sql(MIGRATION); // a second run changes nothing
+  for (const m of MIGRATIONS) {
+    sql(m);
+    sql(m); // a second run changes nothing
+  }
   sql(FIXTURES);
 });
 
@@ -159,7 +166,57 @@ test('a store with no events repeats today\'s rate; an old inactive offer gives 
   assert.deepEqual(history(C), {});
 });
 
+test('rate_changes: a rate set or changed is recorded; a re-read with the same rate is not', { skip: !enabled && 'PG_TEST_URL not set' }, () => {
+  const D = '00000000-0000-0000-0000-00000000000d';
+  sql(`insert into public.cashback_offers (store_id, platform, rate, is_active, last_verified_at) values ('${D}', 'quidco', 4, true, now());
+       insert into public.gift_card_offers (store_id, platform, discount_pct, is_active, last_verified_at) values ('${D}', 'jamdoughnut', 3, true, now());
+       insert into public.point_offers (store_id, airline, earn_rate, is_active, last_verified_at) values ('${D}', 'British Airways Avios', 5, true, now());
+       update public.cashback_offers set last_verified_at = now() where store_id = '${D}';
+       update public.cashback_offers set rate = 4 where store_id = '${D}';
+       update public.cashback_offers set rate = 7.5 where store_id = '${D}';
+       update public.gift_card_offers set discount_pct = 3.5 where store_id = '${D}';
+       update public.point_offers set earn_rate = 6, last_verified_at = now() where store_id = '${D}';
+       update public.point_offers set is_active = false where store_id = '${D}';`);
+  const rows = sql(`select offer_table, platform, coalesce(old_rate::text, '-'), new_rate from public.rate_changes where store_id = '${D}' order by id;`);
+  assert.deepEqual(rows, [
+    ['cashback', 'quidco', '-', '4'],
+    ['gift_card', 'jamdoughnut', '-', '3'],
+    ['points', 'British Airways Avios', '-', '5'],
+    ['cashback', 'quidco', '4', '7.5'],
+    ['gift_card', 'jamdoughnut', '3', '3.5'],
+    ['points', 'British Airways Avios', '5', '6'],
+  ]);
+  // A new offer has no line before the day it arrived.
+  assert.equal(history(D)['cashback|quidco'].length, 1);
+});
+
+test('rate_changes feed the history, between and alongside boosts', { skip: !enabled && 'PG_TEST_URL not set' }, () => {
+  // Store B was at 5%; it moved to 7% twenty days ago, outside any boost.
+  sql(`insert into public.rate_changes (store_id, offer_table, platform, old_rate, new_rate, changed_at)
+         values ('${B}', 'cashback', 'quidco', 5, 7, ${at(20)});
+       set session_replication_role = replica;
+       update public.cashback_offers set rate = 7 where store_id = '${B}';
+       set session_replication_role = origin;`);
+  const b = new Map(history(B)['cashback|quidco'].map((p) => [p.day, p]));
+  assert.equal(b.get(dayStr(89)).rate, 5);
+  assert.equal(b.get(dayStr(21)).rate, 5);
+  assert.equal(b.get(dayStr(20)).rate, 7);
+  assert.equal(b.get(dayStr(0)).rate, 7);
+  assert.equal(b.get(dayStr(20)).boosts, 0);
+  // Store A, Quidco: 10% after the boost of 120 days ago; a plain change
+  // to 4% 110 days ago now shows, until the next boost event.
+  sql(`insert into public.rate_changes (store_id, offer_table, platform, old_rate, new_rate, changed_at)
+         values ('${A}', 'cashback', 'quidco', 10, 4, ${at(110)});`);
+  const q = new Map(history(A, 200)['cashback|quidco'].map((p) => [p.day, p]));
+  assert.equal(q.get(dayStr(111)).rate, 10);
+  assert.equal(q.get(dayStr(110)).rate, 4);
+  assert.equal(q.get(dayStr(101)).rate, 4);
+  assert.equal(q.get(dayStr(100)).rate, 1.5);
+});
+
 test('anon may not call it', { skip: !enabled && 'PG_TEST_URL not set' }, () => {
   assert.throws(() => history(A, 90, 'anon'), /permission denied/);
+  assert.throws(() => sql('select count(*) from public.rate_changes;', { role: 'anon' }), /permission denied/);
+  assert.throws(() => sql(`insert into public.rate_changes (store_id, offer_table, platform, new_rate) values ('${A}', 'cashback', 'x', 1);`, { role: 'authenticated' }), /permission denied/);
   assert.ok(Object.keys(history(A, 90, 'service_role')).length > 0);
 });
