@@ -4,7 +4,8 @@
 // supabase/functions/public-best-route/engine.js.
 //
 //   npm run build:edge          write the bundle
-//   (tests/edgeEngine.test.js)  fails when the bundle is out of date
+//   (tests/publicBestRoute.test.js)  fails when the bundle is out of date
+//   (tests/edgeEngine.test.js)       fails when it reaches 60 KB
 //
 // Generated code is committed so the Cowork can deploy the function with
 // its two files and nothing else.
@@ -46,6 +47,12 @@ export async function buildEngine() {
     target: 'es2022',
     write: false,
     legalComments: 'none',
+    // Minified: the Cowork publishes a function's files up to 64 KB each, and
+    // the readable bundle passed that on 25/12/2026 (74.9 KB).
+    // tests/edgeEngine.test.js keeps it under 60 KB. keepNames keeps function
+    // names in stack traces in the Edge Function's logs.
+    minify: true,
+    keepNames: true,
     banner: { js: BANNER },
     plugins: [aliasPlugin],
     logLevel: 'silent',
