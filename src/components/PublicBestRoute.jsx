@@ -20,6 +20,7 @@ import {
   PUBLIC_STORE_LIMIT,
   ordinal,
   lockedTitle,
+  storePagePath,
   readViewedStores,
   canViewStore,
   recordViewedStore,
@@ -77,7 +78,7 @@ function LockedRoutes({ count, store, hasRoute, onSignup }) {
 function RouteResult({ store, onSignup }) {
   // Worked out on the server (Edge Function public-best-route): one route
   // (the 3rd best, never NX) and how many better ones there are (up to 2).
-  const { route: view, rank, locked, loading, failed } = usePublicBestRoute(store);
+  const { route: view, rank, locked, hasPage, loading, failed } = usePublicBestRoute(store);
 
   useEffect(() => {
     if (!loading) {
@@ -144,6 +145,14 @@ function RouteResult({ store, onSignup }) {
         <Button variant="outline" className="h-auto whitespace-normal py-2" onClick={() => onSignup('after_route')}>
           {SIGNUP_TEXT}
         </Button>
+      )}
+      {view && hasPage && store.slug && (
+        // A full page load: /cashback/:slug is served by the server, not this app.
+        <p className="text-sm">
+          <a href={storePagePath(store.slug)} className="font-medium text-primary hover:underline">
+            See {store.name} page
+          </a>
+        </p>
       )}
       {view && (
         <p className="text-xs text-muted-foreground">

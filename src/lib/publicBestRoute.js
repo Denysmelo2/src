@@ -53,36 +53,45 @@ export function routeHasNx(item) {
 }
 
 /**
- * What the function sends back for one store, for a visitor with no login
- * (handover 18/12/2026 f): { store: { id, slug, name }, amount,
- * route: publicRouteView(...) or null, rank, locked }.
- *
- * The visitor sees the 3rd best route (counting every route with money,
- * NX included, in the engine's order), or the next one without NX when
- * the 3rd uses NX. The better ones stay on the server: only how many
- * there are (`locked`, at most 2). With fewer routes, `route` is null and
- * `locked` says how many exist. Nothing about NX ever leaves the server.
+ * The route a visitor sees, from the engine's list (handover 18/12/2026 f):
+ * the 3rd best route (counting every route with money, NX included, in the
+ * engine's order), or the next one without NX when the 3rd uses NX.
+ * -> { item, view, rank, better }: the engine's item and its
+ * publicRouteView, its 1-based rank, and how many routes pay more. With
+ * fewer routes, item/view/rank are null and `better` counts them all.
+ * The item never leaves the server; the store page reads its first layer
+ * for the rate history (lib/publicStorePage.js).
  */
-export function publicRouteResult({ store, routes, amount = PUBLIC_EXAMPLE_GBP }) {
+export function pickPublicRoute(routes, amount = PUBLIC_EXAMPLE_GBP) {
   const withMoney = (routes || []).filter((r) => Number(r?.gbpReturn) > 0);
-  let route = null;
-  let rank = null;
   for (let i = PUBLIC_SHOWN_RANK - 1; i < withMoney.length; i += 1) {
     if (routeHasNx(withMoney[i])) continue;
     const view = publicRouteView(withMoney[i], amount);
     // Last guard: a view that still names NX (a title, a link) is skipped.
     if (!view || NX_TEXT.test(JSON.stringify(view))) continue;
-    route = view;
-    rank = i + 1;
-    break;
+    return { item: withMoney[i], view, rank: i + 1, better: i };
   }
-  const better = route ? rank - 1 : withMoney.length;
+  return { item: null, view: null, rank: null, better: withMoney.length };
+}
+
+/**
+ * What the function sends back for one store, for a visitor with no login
+ * (handover 18/12/2026 f): { store: { id, slug, name }, amount,
+ * route: publicRouteView(...) or null, rank, locked }.
+ *
+ * The visitor sees pickPublicRoute's route. The better ones stay on the
+ * server: only how many there are (`locked`, at most 2). With fewer
+ * routes, `route` is null and `locked` says how many exist. Nothing about
+ * NX ever leaves the server.
+ */
+export function publicRouteResult({ store, routes, amount = PUBLIC_EXAMPLE_GBP }) {
+  const picked = pickPublicRoute(routes, amount);
   return {
     store: { id: store.id, slug: store.slug, name: store.name },
     amount,
-    route,
-    rank,
-    locked: Math.min(PUBLIC_MAX_LOCKED, better),
+    route: picked.view,
+    rank: picked.rank,
+    locked: Math.min(PUBLIC_MAX_LOCKED, picked.better),
   };
 }
 
@@ -91,22 +100,16 @@ export function isStoreId(id) {
   return typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 }
 
-/**
- * Reads one active store and works out its public best route.
- * `client`: a Supabase client allowed to read the offers (service role).
- * -> publicRouteResult(...), or null when there is no such active store.
- */
-export async function loadPublicBestRoute(client, storeId, amount = PUBLIC_EXAMPLE_GBP) {
-  if (!isStoreId(storeId)) return null;
-  const { data: store, error } = await client
-    .from('stores')
-    .select(STORE_COLUMNS)
-    .eq('id', storeId)
-    .eq('is_active', true)
-    .maybeSingle();
-  if (error) throw new Error(`stores: ${error.message}`);
-  if (!store) return null;
+/** The NX test the store page uses on its own texts (lib/publicStorePage.js). */
+export const NX_WORD = NX_TEXT;
 
+/**
+ * Every offer of `store` and the engine's routes for a new trial user
+ * (stacks, no saved card, no wallet, no student routes).
+ * `client`: a Supabase client allowed to read the offers (service role).
+ * -> { offers, routes }
+ */
+export async function storeRoutes(client, store, amount = PUBLIC_EXAMPLE_GBP) {
   const [offers, curatedStrategies, milesPrograms, referralRows] = await Promise.all([
     fetchStoreOffers(client, store.id),
     fetchCuratedStrategies(client, store.id, store.category || null),
@@ -134,5 +137,34 @@ export async function loadPublicBestRoute(client, storeId, amount = PUBLIC_EXAMP
     isStudent: false,
     bestCard: null,
   });
-  return publicRouteResult({ store, routes, amount });
+  return { offers, routes };
+}
+
+/** One active store by id, with the columns the engine reads; null if none. */
+export async function readActiveStore(client, column, value) {
+  const { data: store, error } = await client
+    .from('stores')
+    .select(STORE_COLUMNS)
+    .eq(column, value)
+    .eq('is_active', true)
+    .maybeSingle();
+  if (error) throw new Error(`stores: ${error.message}`);
+  return store || null;
+}
+
+/**
+ * Reads one active store and works out its public best route.
+ * `client`: a Supabase client allowed to read the offers (service role).
+ * `hasPage(offers)`: does this store get a public page (/cashback/:slug,
+ * handover 25/12/2026)? The search links to it when it does.
+ * -> publicRouteResult(...) + { has_page }, or null when there is no such
+ * active store.
+ */
+export async function loadPublicBestRoute(client, storeId, amount = PUBLIC_EXAMPLE_GBP, hasPage) {
+  if (!isStoreId(storeId)) return null;
+  const store = await readActiveStore(client, 'id', storeId);
+  if (!store) return null;
+  const { offers, routes } = await storeRoutes(client, store, amount);
+  const result = publicRouteResult({ store, routes, amount });
+  return typeof hasPage === 'function' ? { ...result, has_page: Boolean(hasPage(offers)) } : result;
 }

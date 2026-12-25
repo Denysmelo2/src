@@ -180,12 +180,13 @@ test('page texts: ordinals and the locked title', () => {
 
 test('the page reads the new answer, and hides the route of an old-style answer', () => {
   const route = { title: 'Quidco', steps: ['Quidco'], display: '£2.00', pct: 4 };
-  assert.deepEqual(readPublicAnswer({ route, rank: 3, locked: 2 }), { route, rank: 3, locked: 2 });
-  assert.deepEqual(readPublicAnswer({ route: null, rank: null, locked: 1 }), { route: null, rank: null, locked: 1 });
+  assert.deepEqual(readPublicAnswer({ route, rank: 3, locked: 2 }), { route, rank: 3, locked: 2, hasPage: false });
+  assert.deepEqual(readPublicAnswer({ route, rank: 3, locked: 2, has_page: true }), { route, rank: 3, locked: 2, hasPage: true });
+  assert.deepEqual(readPublicAnswer({ route: null, rank: null, locked: 1 }), { route: null, rank: null, locked: 1, hasPage: false });
   // The function before 18/12 (f) sent its BEST route (maybe NX) and `others`.
-  assert.deepEqual(readPublicAnswer({ route, others: 3 }), { route: null, rank: null, locked: 2 });
-  assert.deepEqual(readPublicAnswer({ route: null, others: 0 }), { route: null, rank: null, locked: 0 });
-  assert.deepEqual(readPublicAnswer(null), { route: null, rank: null, locked: 0 });
+  assert.deepEqual(readPublicAnswer({ route, others: 3 }), { route: null, rank: null, locked: 2, hasPage: false });
+  assert.deepEqual(readPublicAnswer({ route: null, others: 0 }), { route: null, rank: null, locked: 0, hasPage: false });
+  assert.deepEqual(readPublicAnswer(null), { route: null, rank: null, locked: 0, hasPage: false });
 });
 
 test('the Edge Function bundle is up to date (run `npm run build:edge`)', async () => {

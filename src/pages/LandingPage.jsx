@@ -42,6 +42,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 import { FaqSection } from '@/components/sections/FaqSection';
 import { PublicBestRoute } from '@/components/PublicBestRoute';
+import { PopularStores } from '@/components/PopularStores';
 import { MONTHLY, YEARLY } from '@/config/pricing';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -946,6 +947,8 @@ function LandingPage() {
       <Hero onPrimary={goPricing} onSecondary={goHowItWorks} />
       {/* One store's best route with no account (handover 17/12/2026, part B). */}
       <PublicBestRoute />
+      {/* Links to the public store pages for Google (handover 25/12/2026). */}
+      <PopularStores />
       <SocialProofBar />
       <OriginStory onPrimary={goPricing} />
       <PainSection />

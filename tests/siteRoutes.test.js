@@ -1,4 +1,6 @@
-// vercel.json routes and public/sitemap.xml (handover 14/11/2026, task F).
+// vercel.json routes and the sitemap (handover 14/11/2026, task F; since
+// 25/12/2026 the sitemap is built by api/sitemap.js, STATIC_PAGES plus the
+// public store pages).
 //
 // Vercel used to send every address to index.html, so a page that does
 // not exist answered HTTP 200. vercel.json now lists the app's routes;
@@ -11,6 +13,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { STATIC_PAGES } from '../api/_lib/sitemap.js';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const app = read('src/App.jsx');
@@ -56,7 +59,8 @@ test('the 404 page is plain HTML with noindex', () => {
 });
 
 test('the sitemap lists only public pages the app has', () => {
-  const locs = [...read('public/sitemap.xml').matchAll(/<loc>https:\/\/snapgain\.uk([^<]*)<\/loc>/g)].map((m) => m[1]);
+  assert.equal(fs.existsSync(new URL('../public/sitemap.xml', import.meta.url)), false, 'a static file would win over the rewrite');
+  const locs = STATIC_PAGES.map((p) => p.path);
   assert.ok(locs.length >= 5);
   const byPath = new Map(routes.map((r) => [r.path, r]));
   for (const loc of locs) {
@@ -65,4 +69,11 @@ test('the sitemap lists only public pages the app has', () => {
     assert.ok(route, `${loc} is not a route in App.jsx`);
     assert.equal(route.protected, false, `${loc} needs a login`);
   }
+});
+
+test('store pages and the sitemap go to their Vercel Functions', () => {
+  const to = (src) => vercel.rewrites.find((r) => r.source === src)?.destination;
+  assert.equal(to('/cashback/:slug'), '/api/cashback?slug=:slug');
+  assert.equal(to('/sitemap.xml'), '/api/sitemap');
+  assert.match(read('public/robots.txt'), /^Sitemap: https:\/\/snapgain\.uk\/sitemap\.xml$/m);
 });

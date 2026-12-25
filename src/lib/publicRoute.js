@@ -75,20 +75,24 @@ export function lockedTitle(locked, storeName, hasRoute) {
 
 /**
  * The public-best-route answer as the landing page uses it:
- * { route, rank, locked }. An answer from the old function (no `rank`:
+ * { route, rank, locked, hasPage }. An answer from the old function (no `rank`:
  * its route was the best one, NX included) shows no route, only the
  * locked count, so the page and the function can go live in any order.
  */
 export function readPublicAnswer(data) {
-  if (!data) return { route: null, rank: null, locked: 0 };
+  if (!data) return { route: null, rank: null, locked: 0, hasPage: false };
   const cap = (n) => Math.max(0, Math.min(2, Math.trunc(Number(n)) || 0));
   if (data.rank == null && !('locked' in data)) {
-    return { route: null, rank: null, locked: cap((data.route ? 1 : 0) + (Number(data.others) || 0)) };
+    return { route: null, rank: null, locked: cap((data.route ? 1 : 0) + (Number(data.others) || 0)), hasPage: false };
   }
   const rank = Number(data.rank);
   const route = data.route && rank >= 1 ? data.route : null;
-  return { route, rank: route ? rank : null, locked: cap(data.locked) };
+  // has_page (25/12/2026): the store has a public page, /cashback/:slug.
+  return { route, rank: route ? rank : null, locked: cap(data.locked), hasPage: data.has_page === true };
 }
+
+/** The public store page of a store (handover 25/12/2026). */
+export const storePagePath = (slug) => `/cashback/${slug}`;
 
 /** The store ids saved in `storage` (a Storage-like object); [] on any error. */
 export function readViewedStores(storage) {
