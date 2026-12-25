@@ -420,19 +420,27 @@ ${footer()}
   return html;
 }
 
-/** The 404 for a store with no page: noindex, and a way to the search. */
-export function renderNotFound({ slug = '' } = {}) {
+/**
+ * The 404 for a store with no page: noindex, and a way to the search.
+ * `temporary`: the page could not be built just now (503/500), so it says
+ * to try again instead of "no page".
+ */
+export function renderNotFound({ slug = '', temporary = false } = {}) {
+  const title = temporary ? 'Please try again in a moment' : 'We have no page for this store yet';
+  const line = temporary
+    ? "We couldn't load this store's routes just now. Please try again in a moment, or search the store on SnapGain."
+    : 'Search any store on SnapGain to see the best way to buy there.';
   return `${head({
-    title: 'Store not found | SnapGain',
-    description: 'We have no page for this store yet. Search any store on SnapGain to see how to save there.',
+    title: temporary ? 'Try again in a moment | SnapGain' : 'Store not found | SnapGain',
+    description: temporary ? line : 'We have no page for this store yet. Search any store on SnapGain to see how to save there.',
     canonical: '',
     noindex: true,
   })}
 <body>
 ${topBar(slug)}
 <main class="wrap">
-<h1 style="margin-top:32px">We have no page for this store yet</h1>
-<p>Search any store on SnapGain to see the best way to buy there.</p>
+<h1 style="margin-top:32px">${esc(title)}</h1>
+<p>${esc(line)}</p>
 <p><a class="btn" href="/#best-route">Search a store</a></p>
 </main>
 ${footer()}

@@ -356,6 +356,9 @@ test('/cashback/<no page>: 404 noindex; a bad slug never reaches the function; e
   await handleCashback({ query: { slug: 'boots' } }, old, { call: async () => ({ status: 400, data: { error: 'store_id must be a UUID' } }) });
   assert.equal(old.statusCode, 503);
   assert.equal(old.headers['cache-control'], 'no-store');
+  assert.match(old.body, /try again in a moment/i);
+  assert.doesNotMatch(old.body, /no page for this store/);
+  assert.match(old.body, /noindex/);
 });
 
 test('/sitemap.xml: XML from the list; without it, the public pages still go out', async () => {

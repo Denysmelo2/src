@@ -28,7 +28,7 @@ export async function handleCashback(req, res, { call = callPublicBestRoute, gaI
     answer = await call({ slug });
   } catch (err) {
     console.error('[cashback page]', slug, err?.message || err);
-    return send(res, 503, renderNotFound({ slug }), 'no-store');
+    return send(res, 503, renderNotFound({ slug, temporary: true }), 'no-store');
   }
   // Only the function's own 404 means "no page": the slug rule is the same
   // on both sides, so a 400 means a function that doesn't know { slug } (an
@@ -38,13 +38,13 @@ export async function handleCashback(req, res, { call = callPublicBestRoute, gaI
   }
   if (answer.status !== 200 || !answer.data?.store) {
     console.error('[cashback page]', slug, 'edge function answered', answer.status);
-    return send(res, 503, renderNotFound({ slug }), 'no-store');
+    return send(res, 503, renderNotFound({ slug, temporary: true }), 'no-store');
   }
   try {
     return send(res, 200, renderStorePage(answer.data, { gaId }), CACHE_OK);
   } catch (err) {
     console.error('[cashback page]', slug, err?.message || err);
-    return send(res, 500, renderNotFound({ slug }), 'no-store');
+    return send(res, 500, renderNotFound({ slug, temporary: true }), 'no-store');
   }
 }
 
