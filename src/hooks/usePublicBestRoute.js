@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/customSupabaseClient';
 import { readPublicAnswer } from '@/lib/publicRoute';
 
-const EMPTY = { route: null, rank: null, locked: 0, loading: false, failed: false };
+const EMPTY = { route: null, rank: null, locked: 0, hasPage: false, loading: false, failed: false };
 
 /**
  * The best route of one store for a visitor with no account (landing
@@ -12,7 +12,8 @@ const EMPTY = { route: null, rank: null, locked: 0, loading: false, failed: fals
  * and sends back one route of this store: the 3rd best without NX, with
  * the better ones only counted (handover 18/12/2026 f).
  * -> { route: { title, steps, display, pct, openUrl, openLabel } | null,
- *      rank (of the route shown), locked: 0..2, loading, failed }.
+ *      rank (of the route shown), locked: 0..2, hasPage (the store has a
+ *      public page, /cashback/:slug), loading, failed }.
  */
 export function usePublicBestRoute(store) {
   const storeId = store?.id || null;
