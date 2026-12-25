@@ -30,7 +30,10 @@ export async function handleCashback(req, res, { call = callPublicBestRoute, gaI
     console.error('[cashback page]', slug, err?.message || err);
     return send(res, 503, renderNotFound({ slug }), 'no-store');
   }
-  if (answer.status === 404 || answer.status === 400) {
+  // Only the function's own 404 means "no page": the slug rule is the same
+  // on both sides, so a 400 means a function that doesn't know { slug } (an
+  // older deploy) and must not be cached as a missing page.
+  if (answer.status === 404) {
     return send(res, 404, renderNotFound({ slug }), 'public, s-maxage=3600');
   }
   if (answer.status !== 200 || !answer.data?.store) {
